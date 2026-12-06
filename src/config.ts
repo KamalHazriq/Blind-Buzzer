@@ -14,6 +14,8 @@ export const FEATURES = {
 export const DEFAULTS = {
   perfectMs: 20,
   maxPlayersOnline: 8,
+  /** Players plus watchers (spectators, a TV) in one room. */
+  maxRoom: 12,
   maxPlayersLocal: 6,
   nameMax: 12,
   peerStringMax: 16,

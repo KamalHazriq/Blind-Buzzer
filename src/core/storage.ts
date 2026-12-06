@@ -59,6 +59,9 @@ export interface Settings {
   soundPack: 'arcade' | 'retro' | 'soft';
   /** Timer display colour. 'player' uses each player's own colour. */
   ledColor: 'player' | 'red' | 'green' | 'amber' | 'blue';
+  theme: 'dark' | 'light' | 'contrast';
+  /** On touch screens, a tap anywhere on the timer screen counts as the button. */
+  tapAnywhere: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -71,6 +74,8 @@ const DEFAULT_SETTINGS: Settings = {
   reducedMotion: 'auto',
   soundPack: 'arcade',
   ledColor: 'player',
+  theme: 'dark',
+  tapAnywhere: true,
 };
 
 export function getSettings(): Settings {

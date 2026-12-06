@@ -66,6 +66,8 @@ function route() {
   const [a, b] = parts;
   window.scrollTo(0, 0);
   nav.hidden = IN_GAME.has(a ?? '');
+  // big-screen view only applies inside an online room
+  document.documentElement.classList.toggle('tv', ['game', 'results', 'lobby'].includes(a ?? '') && sessionStorage.getItem('tv') === '1');
   const section = a === 'setup' ? '' : a ?? '';
   links.querySelectorAll('a').forEach((l) => (l.dataset.path === section ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current')));
   switch (a) {

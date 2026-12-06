@@ -8,7 +8,7 @@ import type { PlayerRef, Task, TeamId } from '../../modes/types';
 import { play } from '../../sfx';
 import { outcomeEl, revealSound, runAttempt, scoringCard, type AttemptHandle } from '../attempt';
 import { announce, avatar, btn, clear, customTargetField, h, navigate, primary, segmented } from '../dom';
-import { bombEl, boardSummaryEl, modeCard, modePicker, revealEl, standingsEl } from '../views';
+import { bombEl, boardSummaryEl, confetti, modeCard, modePicker, podiumEl, revealEl, shareResultImage, standingsEl } from '../views';
 
 // ------------------------------------------------------------------ home
 
@@ -27,7 +27,10 @@ export function renderHome(root: HTMLElement) {
     : null;
   const featured = modeCard(ttt, 'local', 2, false, false, () => navigate('#/setup/tictactoe'), true, false);
   const mini = h('div', { class: 'mini-board', attrs: { 'aria-hidden': 'true' } }, ...['X', '', 'O', '', 'X', '', 'O', '', 'X'].map((v) => h('i', { text: v, class: v ? `m-${v}` : '' })));
-  featured.appendChild(mini);
+  featured.querySelector('.mode-card')!.appendChild(mini);
+  const partyMode = MODES.find((m) => m.id === 'party')!;
+  const partyCard = modeCard(partyMode, 'local', 2, false, false, () => navigate('#/setup/party'), true, false);
+  partyCard.querySelector('.mode-card')!.appendChild(h('div', { class: 'party-icons', attrs: { 'aria-hidden': 'true' } }, ...['🎯', '⚡', '🚀', '🪑', '🤔'].map((e) => h('i', { text: e }))));
   root.appendChild(
     h(
       'main',
@@ -42,7 +45,7 @@ export function renderHome(root: HTMLElement) {
             btn('Quick solo round', () => navigate('#/setup/closest'), 'btn'))),
         daily),
       h('div', { class: 'section-head' }, h('h2', { text: 'Game modes' }), h('p', { class: 'muted small', text: 'Solo, pass the phone, or online with up to 8 friends' })),
-      h('div', { class: 'mode-grid' }, featured, ...MODES.filter((m) => m.id !== 'tictactoe').map((m) => modeCard(m, 'local', 2, false, false, () => navigate(`#/setup/${m.id}`), false, false))),
+      h('div', { class: 'mode-grid' }, partyCard, featured, ...MODES.filter((m) => m.id !== 'tictactoe' && m.id !== 'party').map((m) => modeCard(m, 'local', 2, false, false, () => navigate(`#/setup/${m.id}`), false, false))),
     ),
   );
 }
@@ -287,6 +290,7 @@ export function renderLocalPlay(root: HTMLElement): () => void {
     frame(
       h('section', { class: 'final' }, h('p', { class: 'final-kicker', text: 'Final' }), h('h2', { class: 'final-head', text: headline })),
       boardSummaryEl(sum),
+      g.solo ? null : podiumEl(sum),
       standingsEl(sum),
       h('div', { class: 'row' },
         primary(btn('Rematch', () => {
@@ -295,9 +299,11 @@ export function renderLocalPlay(root: HTMLElement): () => void {
           renderAgain();
         }, 'btn btn-primary')),
         btn('Change setup', () => navigate(`#/setup/${g.setup.modeId}`), 'btn'),
+        btn('📤 Share result', () => shareResultImage(sum, headline, APP_NAME), 'btn'),
         btn('Home', () => navigate('#/'), 'btn btn-ghost')),
     );
     announce(headline);
+    if (sum.winners.length) confetti();
     if (names.length && (!g.solo || sum.modeId === 'survival')) play(sum.winners.includes(owner) || !g.solo ? 'gameWinFanfare' : 'gameLoseTrombone');
     else play('gameWinFanfare');
     play('crowdCheer');

@@ -95,6 +95,36 @@ function setBuzzerLabel(b: HTMLButtonElement, label: string) {
 }
 
 export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHandle {
+  const handle = runKind(root, task, opts);
+  if (task.kind === 'stop' || task.kind === 'react' || task.kind === 'build') tapAnywhere(handle);
+  return handle;
+}
+
+/**
+ * Touch screens: a tap anywhere on the screen (not on another control) presses the buzzer,
+ * so you can play one-handed without aiming. Off in Settings, and never with a mouse.
+ */
+function tapAnywhere(handle: AttemptHandle) {
+  if (!getSettings().tapAnywhere) return;
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    const bz = handle.el.querySelector<HTMLButtonElement>('.buzzer');
+    const t = e.target as HTMLElement;
+    if (!bz || bz.disabled || !handle.el.isConnected || bz.contains(t) || t.closest('button, a, input, select, textarea, dialog, .topnav, .bar')) return;
+    e.preventDefault();
+    bz.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: e.pointerId, pointerType: e.pointerType, button: 0 }));
+  };
+  document.addEventListener('pointerdown', onDown, true);
+  const stop = () => document.removeEventListener('pointerdown', onDown, true);
+  handle.done.then(stop, stop);
+  const cancel = handle.cancel;
+  handle.cancel = () => {
+    stop();
+    cancel();
+  };
+}
+
+function runKind(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHandle {
   switch (task.kind) {
     case 'guess':
       return stopLike(root, task, opts, true);
@@ -106,6 +136,8 @@ export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions):
       return pickAttempt(root, task, opts.board);
     case 'react':
       return reactAttempt(root, task, opts);
+    case 'vote':
+      return voteAttempt(root, task);
     default:
       return stopLike(root, task, opts, false);
   }
@@ -283,6 +315,29 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     slider.focus();
   }
 
+  return H.handle(() => {});
+}
+
+// ------------------------------------------------------------------ vote (hot seat)
+
+function voteAttempt(root: HTMLElement, task: Task): AttemptHandle {
+  const pick = (choice: number) => {
+    play('uiClick');
+    H.finish({ result: { choice }, headline: choice ? 'LATE' : 'EARLY', sub: 'Your call is in. Wait for the reveal', tier: null, perfect: false });
+  };
+  const early = btn('', () => pick(0), 'vote-btn early', null, { 'aria-label': 'Early (left arrow or E)' });
+  early.append(h('b', { text: '◀ EARLY' }), h('small', { text: 'stopped too soon' }), h('kbd', { class: 'key-hint', text: '← or E' }));
+  const late = btn('', () => pick(1), 'vote-btn late', null, { 'aria-label': 'Late (right arrow or L)' });
+  late.append(h('b', { text: 'LATE ▶' }), h('small', { text: 'stopped too late' }), h('kbd', { class: 'key-hint', text: '→ or L' }));
+  const el = h('section', { class: 'attempt vote' }, h('p', { class: 'target-label', text: task.label }), h('div', { class: 'vote-row' }, early, late));
+  root.appendChild(el);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.repeat) return;
+    if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'e') pick(0);
+    else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'l') pick(1);
+  };
+  document.addEventListener('keydown', onKey, true);
+  const H = makeHandle(el, () => document.removeEventListener('keydown', onKey, true));
   return H.handle(() => {});
 }
 
@@ -599,6 +654,7 @@ export function outcomeEl(o: Outcome, who?: string) {
     o.tier ? h('p', { class: 'outcome-tier', text: tierText(o.tier) }) : null,
     h('p', { class: 'outcome-sub', text: o.sub }),
   );
+  countUp(el.querySelector('.outcome-head') as HTMLElement, o.headline);
   if (o.perfect && !reducedMotion()) {
     const burst = h('div', { class: 'burst', attrs: { 'aria-hidden': 'true' } });
     for (let i = 0; i < 14; i++) burst.appendChild(h('i', { style: { '--a': `${(i / 14) * 360}deg` } }));
@@ -606,6 +662,22 @@ export function outcomeEl(o: Outcome, who?: string) {
   }
   announce(`${o.headline}. ${o.tier ? tierText(o.tier) + '. ' : ''}${o.sub}`);
   return el;
+}
+
+/** Roll a number like "+0.07" or "243 ms" up from zero. Leaves other text alone. */
+function countUp(el: HTMLElement | null, text: string) {
+  const m = text.match(/^([+-]?)(\d+)(\.\d+)?( ms)?$/);
+  if (!el || !m || reducedMotion()) return;
+  const target = Number(m[2] + (m[3] ?? ''));
+  const dp = m[3] ? m[3].length - 1 : 0;
+  const t0 = performance.now();
+  const step = (t: number) => {
+    const k = Math.min(1, (t - t0) / 550);
+    const v = target * (1 - Math.pow(1 - k, 3));
+    el.textContent = k >= 1 ? text : `${m[1]}${v.toFixed(dp)}${m[4] ?? ''}`;
+    if (k < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 export function tierText(t: RevealTier) {

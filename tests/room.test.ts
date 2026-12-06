@@ -55,16 +55,39 @@ describe('online room', () => {
     const bad = await addClient('c2', 'ANA', 'pink');
     expect(bad.joinStatus).toBe('form');
     expect(bad.joinError).toMatch(/taken/);
-    // fill the room
+    // fill the room: 8 players, then 4 more can join (they share colours once all are used)
     const colors = ['pink', 'amber', 'violet', 'coral', 'teal', 'snow'];
     for (let i = 0; i < 6; i++) await addClient(`f${i}`, `F${i}`, colors[i]);
     expect(Object.keys(host.state!.players).length).toBe(8);
+    expect(validateProfile(host.state!, 'w', 'W', 'lime').color).toBeUndefined();
+    for (let i = 0; i < 4; i++) await addClient(`w${i}`, `W${i}`, 'lime');
+    expect(Object.keys(host.state!.players).length).toBe(12);
     expect(validateProfile(host.state!, 'late', 'Late', 'lime').room).toBe('full');
     const late = await addClient('late', 'Late', 'lime');
     expect(late.joinError).toMatch(/full/);
-    // started
+    // a game in progress no longer blocks joining: you watch until the next game
     const s2 = { ...host.state!, status: 'playing' as const, players: { host: host.state!.players.host } };
-    expect(validateProfile(s2, 'x', 'X', 'pink').room).toBe('started');
+    expect(validateProfile(s2, 'x', 'X', 'pink').room).toBeUndefined();
+  });
+
+  it('late joiners and watchers spectate; only players are dealt in', async () => {
+    const { host, addClient } = setup();
+    const a = await addClient('c1', 'Ana', 'sky');
+    const tv = await addClient('tv', 'TV', 'pink', false);
+    tv.requestJoin('TV', 'pink', true);
+    await flush();
+    expect(host.state!.players.tv.watch).toBe(true);
+    a.setReady(true);
+    await flush();
+    expect(host.canStart().ok).toBe(true); // the watcher need not be ready
+    expect(host.start()).toBe(true);
+    await flush();
+    expect(host.state!.game!.summary.standings.map((r) => r.pid).sort()).toEqual(['c1', 'host']);
+    expect(tv.myTask()).toBeNull();
+    const late = await addClient('c3', 'Cy', 'amber');
+    expect(late.joinStatus).toBe('joined');
+    expect(late.state!.status).toBe('playing');
+    expect(late.myTask()).toBeNull();
   });
 
   it('auto-assigns the first free color on join when the requested one is taken', async () => {
