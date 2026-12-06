@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#07090c" />
+    <meta name="description" content="%APP_NAME%: a blind timer party game. Watch the timer, lose the digits, stop it by feel. Solo, pass-the-phone or online with friends." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <title>%APP_NAME%</title>
+  </head>
+  <body>
+    <a class="skip" href="#app">Skip to content</a>
+    <div id="app"></div>
+    <div id="toasts" aria-live="polite"></div>
+    <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    <noscript>%APP_NAME% needs JavaScript.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

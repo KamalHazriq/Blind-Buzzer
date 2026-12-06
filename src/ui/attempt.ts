@@ -1,0 +1,492 @@
+/**
+ * The buzzer. Timing rules:
+ * - Elapsed time is performance.now() captured as the first statement of the pointerdown (or keydown) handler.
+ * - The draw loop only paints digits; it never affects measurement.
+ * - Start and stop are timestamps, so tab throttling cannot cause drift.
+ */
+import { DEFAULTS } from '../config';
+import { fmtSec, fmtSigned, revealTier, scoreAttempt, type RevealTier } from '../core/score';
+import type { BoardView, Task, TaskResult } from '../modes/types';
+import { play, startLoop, stopLoop } from '../sfx';
+import { announce, btn, h, reducedMotion } from './dom';
+
+export interface AttemptOptions {
+  seeItMs: number;
+  countdown?: boolean;
+  board?: BoardView;
+}
+
+export interface Outcome {
+  result: TaskResult;
+  headline: string;
+  sub: string;
+  tier: RevealTier | null;
+  perfect: boolean;
+  signedSec?: number;
+}
+
+export interface AttemptHandle {
+  el: HTMLElement;
+  done: Promise<Outcome>;
+  cancel(): void;
+}
+
+const isTrigger = (e: KeyboardEvent) => (e.code === 'Space' || e.key === ' ' || e.key === 'Enter') && !e.repeat;
+
+/** Shared clock face: ring + digits. Digits fade but keep their box, so no layout shift. */
+function clockFace() {
+  const digits = h('span', { class: 'digits', text: '0.00', attrs: { 'aria-hidden': 'true' } });
+  const ring = h('div', { class: 'ring', attrs: { 'aria-hidden': 'true' } });
+  const face = h('div', { class: 'clock' }, ring, digits);
+  return { face, digits, ring };
+}
+
+function buzzer(label: string) {
+  return h('button', { class: 'buzzer', text: label, attrs: { type: 'button', 'aria-label': label } });
+}
+
+export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHandle {
+  switch (task.kind) {
+    case 'guess':
+      return stopLike(root, task, opts, true);
+    case 'build':
+      return buildAttempt(root, task);
+    case 'hold':
+      return holdAttempt(root, task);
+    case 'pick':
+      return pickAttempt(root, task, opts.board);
+    default:
+      return stopLike(root, task, opts, false);
+  }
+}
+
+function makeHandle(el: HTMLElement, cleanup: () => void) {
+  let resolve!: (o: Outcome) => void;
+  const done = new Promise<Outcome>((r) => (resolve = r));
+  let finished = false;
+  return {
+    finish(o: Outcome) {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve(o);
+    },
+    handle: (extra: () => void): AttemptHandle => ({
+      el,
+      done,
+      cancel() {
+        finished = true;
+        extra();
+        cleanup();
+      },
+    }),
+  };
+}
+
+export function outcomeForStop(targetMs: number | undefined, elapsedMs: number, miss: boolean): Outcome {
+  if (targetMs === undefined) {
+    return { result: { elapsedMs, ...(miss ? { miss: true } : {}) }, headline: 'Locked in', sub: 'Wait for the reveal', tier: null, perfect: false };
+  }
+  const sc = scoreAttempt(targetMs / 1000, elapsedMs / 1000);
+  if (miss) return { result: { elapsedMs, miss: true }, headline: 'MISS', sub: `Ran past ${fmtSec((targetMs * 2) / 1000)} s`, tier: 'miss', perfect: false, signedSec: sc.signedError };
+  return {
+    result: { elapsedMs },
+    headline: sc.isPerfect ? '0.00' : fmtSigned(sc.signedError),
+    sub: `${sc.signedError > 0.005 ? 'Late' : sc.signedError < -0.005 ? 'Early' : 'Perfect'} · real time ${fmtSec(sc.elapsed)} s`,
+    tier: revealTier(sc.absError),
+    perfect: sc.isPerfect,
+    signedSec: sc.signedError,
+  };
+}
+
+// ------------------------------------------------------------------ stop / guess
+
+function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: boolean): AttemptHandle {
+  const { face, digits } = clockFace();
+  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: 'Get ready' });
+  const bz = buzzer(isGuess ? 'STOP' : 'STOP');
+  bz.disabled = true;
+  const label = h('p', { class: 'target-label', text: task.label });
+  const el = h('section', { class: 'attempt', attrs: { 'aria-label': 'Timer' } }, label, face, status, bz);
+  root.appendChild(el);
+
+  const showDigits = task.seeIt && opts.seeItMs > 0 && !isGuess;
+  if (!showDigits) face.classList.add('hidden');
+  let state: 'countdown' | 'running' | 'stopped' = 'countdown';
+  let t0 = 0;
+  let raf = 0;
+  let hiddenDone = !showDigits;
+  let lastTick = 0;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+
+  const cleanup = () => {
+    cancelAnimationFrame(raf);
+    timers.forEach(clearTimeout);
+    stopLoop();
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('visibilitychange', onVis);
+  };
+  const H = makeHandle(el, cleanup);
+
+  const stop = (now: number, auto: boolean) => {
+    if (state !== 'running') return;
+    state = 'stopped';
+    const elapsed = auto ? task.maxMs : Math.max(0, now - t0);
+    cancelAnimationFrame(raf);
+    stopLoop();
+    bz.disabled = true;
+    face.classList.add('stopped');
+    if (!auto) play('buzzPress');
+    if (isGuess) {
+      showGuess(elapsed, auto);
+      return;
+    }
+    H.finish(outcomeForStop(task.targetMs, elapsed, auto));
+  };
+
+  const onPointer = (e: PointerEvent) => {
+    const now = performance.now(); // capture first
+    if (e.button !== undefined && e.button > 0) return;
+    e.preventDefault();
+    stop(now, false);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (!isTrigger(e)) return;
+    const now = performance.now();
+    if (state !== 'running') return;
+    e.preventDefault();
+    stop(now, false);
+  };
+  const onVis = () => {
+    if (state === 'running' && performance.now() - t0 >= task.maxMs) stop(performance.now(), true);
+  };
+  bz.addEventListener('pointerdown', onPointer);
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('visibilitychange', onVis);
+
+  const draw = () => {
+    if (state !== 'running') return;
+    const el = performance.now() - t0;
+    if (el >= task.maxMs) return stop(performance.now(), true);
+    if (!hiddenDone) {
+      digits.textContent = fmtSec(el / 1000);
+      const sec = Math.floor(el / 1000);
+      if (sec > lastTick) {
+        lastTick = sec;
+        play('tick');
+      }
+      if (el >= opts.seeItMs) {
+        hiddenDone = true;
+        face.classList.add('hidden');
+        play('hideWhoosh');
+        startLoop('runningLoop');
+        announce('Digits hidden. Stop by feel.');
+        status.textContent = 'Stop by feel';
+      }
+    }
+    raf = requestAnimationFrame(draw);
+  };
+
+  const begin = () => {
+    state = 'running';
+    t0 = performance.now();
+    bz.disabled = false;
+    bz.focus({ preventScroll: true });
+    play('go');
+    status.textContent = showDigits ? 'Watch it…' : 'Running. Stop by feel';
+    if (!showDigits) startLoop('runningLoop');
+    timers.push(setTimeout(() => stop(performance.now(), true), task.maxMs + 50));
+    raf = requestAnimationFrame(draw);
+  };
+
+  if (opts.countdown === false) begin();
+  else {
+    play('roundIntro');
+    const steps = [3, 2, 1];
+    steps.forEach((n, i) =>
+      timers.push(
+        setTimeout(() => {
+          status.textContent = String(n);
+          play('countdownBeep');
+        }, 300 + i * 900),
+      ),
+    );
+    timers.push(setTimeout(begin, 300 + steps.length * 900));
+  }
+
+  function showGuess(actualMs: number, auto: boolean) {
+    status.textContent = auto ? 'Time ran out at 20 s' : 'How long did it run?';
+    const out = h('output', { class: 'guess-out', text: '5.0 s', attrs: { for: 'guess-slider' } });
+    const slider = h('input', { attrs: { id: 'guess-slider', type: 'range', min: '0', max: '20', step: '0.1', value: '5', 'aria-label': 'Your guess in seconds' } });
+    slider.addEventListener('input', () => (out.textContent = `${Number(slider.value).toFixed(1)} s`));
+    const num = h('input', { class: 'numpad-input', attrs: { type: 'number', inputmode: 'decimal', min: '0', max: '20', step: '0.01', placeholder: '0.00', 'aria-label': 'Type your guess in seconds' } });
+    let mode: 'slider' | 'pad' = 'slider';
+    const sliderBox = h('div', { class: 'guess-slider' }, slider, out);
+    const padBox = h('div', { class: 'guess-pad hidden-block' }, num);
+    const toggle = task.allowNumpad !== false
+      ? btn('Type it instead', () => {
+          mode = mode === 'slider' ? 'pad' : 'slider';
+          sliderBox.classList.toggle('hidden-block', mode === 'pad');
+          padBox.classList.toggle('hidden-block', mode === 'slider');
+          toggle!.textContent = mode === 'pad' ? 'Use slider' : 'Type it instead';
+          if (mode === 'pad') num.focus();
+        }, 'btn btn-ghost small', 'uiToggle')
+      : null;
+    const submit = btn('Lock guess', () => {
+      const g = mode === 'pad' ? Number(num.value) : Number(slider.value);
+      const guessMs = Math.max(0, Math.min(20, Number.isFinite(g) ? g : 0)) * 1000;
+      const err = (guessMs - actualMs) / 1000;
+      H.finish({
+        result: auto ? { elapsedMs: actualMs, guessMs, miss: false } : { elapsedMs: actualMs, guessMs },
+        headline: fmtSigned(err),
+        sub: `Ran ${fmtSec(actualMs / 1000)} s · you guessed ${fmtSec(guessMs / 1000)} s`,
+        tier: revealTier(Math.abs(err)),
+        perfect: Math.abs(err) < DEFAULTS.perfectMs / 1000,
+        signedSec: err,
+      });
+    }, 'btn btn-primary');
+    bz.replaceWith(h('div', { class: 'guess-box' }, sliderBox, padBox, toggle, submit));
+    slider.focus();
+  }
+
+  return H.handle(() => {});
+}
+
+// ------------------------------------------------------------------ build
+
+function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
+  const n = task.segments ?? 3;
+  const pips = h('div', { class: 'pips', attrs: { 'aria-hidden': 'true' } }, ...Array.from({ length: n }, () => h('span', { class: 'pip' })));
+  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: `Segment 1 of ${n}: tap START` });
+  const { face } = clockFace();
+  face.classList.add('hidden');
+  const bz = buzzer('START');
+  const el = h('section', { class: 'attempt' }, h('p', { class: 'target-label', text: task.label }), face, pips, status, bz);
+  root.appendChild(el);
+  const segs: number[] = [];
+  let t0 = 0;
+  let running = false;
+  let total = 0;
+  const cleanup = () => {
+    stopLoop();
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const H = makeHandle(el, cleanup);
+
+  const press = (now: number) => {
+    if (!running) {
+      running = true;
+      t0 = now;
+      bz.textContent = 'STOP';
+      bz.classList.add('live');
+      face.classList.add('running');
+      play('go');
+      startLoop('runningLoop');
+      status.textContent = `Segment ${segs.length + 1} of ${n}: running`;
+      return;
+    }
+    const seg = Math.max(0, now - t0);
+    running = false;
+    segs.push(seg);
+    total += seg;
+    stopLoop();
+    play('buzzPress');
+    face.classList.remove('running');
+    pips.children[segs.length - 1]?.classList.add('done');
+    bz.classList.remove('live');
+    if (segs.length >= n || total >= task.maxMs) {
+      const sum = segs.reduce((a, b) => a + b, 0);
+      const miss = sum >= task.maxMs || segs.length < n;
+      while (segs.length < n) segs.push(0);
+      const target = task.targetMs ?? 0;
+      const err = (sum - target) / 1000;
+      H.finish({
+        result: { segmentsMs: segs, ...(miss ? { miss: true } : {}) },
+        headline: miss ? 'MISS' : Math.abs(err) < 0.01 ? '0.00' : fmtSigned(err),
+        sub: `${segs.map((x) => fmtSec(x / 1000)).join(' + ')} = ${fmtSec(sum / 1000)} s`,
+        tier: revealTier(Math.abs(err), miss),
+        perfect: !miss && Math.abs(err) < 0.01,
+        signedSec: err,
+      });
+      return;
+    }
+    bz.textContent = 'START';
+    status.textContent = `Segment ${segs.length + 1} of ${n}: tap START`;
+  };
+  bz.addEventListener('pointerdown', (e) => {
+    const now = performance.now();
+    e.preventDefault();
+    press(now);
+  });
+  const onKey = (e: KeyboardEvent) => {
+    if (!isTrigger(e)) return;
+    const now = performance.now();
+    e.preventDefault();
+    press(now);
+  };
+  document.addEventListener('keydown', onKey, true);
+  bz.focus({ preventScroll: true });
+  return H.handle(() => {});
+}
+
+// ------------------------------------------------------------------ hold (time bomb)
+
+function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
+  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' } });
+  const banked = h('p', { class: 'banked', text: `You have banked ${fmtSec((task.bankedMs ?? 0) / 1000)} s` });
+  const bomb = h('div', { class: 'bomb', attrs: { 'aria-hidden': 'true' }, text: '💣' });
+  const bz = buzzer('HOLD');
+  bz.classList.add('hold');
+  const el = h('section', { class: 'attempt' }, h('p', { class: 'target-label', text: task.label }), bomb, banked, status, bz);
+  root.appendChild(el);
+  let t0 = 0;
+  let holding = false;
+  let boomTimer: ReturnType<typeof setTimeout> | null = null;
+  const fuse = task.fuseMs;
+  const cleanup = () => {
+    stopLoop();
+    if (boomTimer) clearTimeout(boomTimer);
+    document.removeEventListener('keydown', onKeyDown, true);
+    document.removeEventListener('keyup', onKeyUp, true);
+  };
+  const H = makeHandle(el, cleanup);
+  if (fuse === undefined) {
+    status.textContent = 'Waiting for the fuse…';
+    bz.disabled = true;
+    return H.handle(() => {});
+  }
+  status.textContent = 'Press and hold. Release to pass.';
+
+  const explode = () => {
+    if (!holding) return;
+    holding = false;
+    bomb.classList.add('boom');
+    play('bombExplode');
+    stopLoop();
+    H.finish({ result: { heldMs: fuse, exploded: true }, headline: 'BOOM', sub: 'You were holding when it blew', tier: 'miss', perfect: false });
+  };
+  const down = (now: number) => {
+    if (holding) return;
+    holding = true;
+    t0 = now;
+    bz.classList.add('live');
+    bz.textContent = 'HOLDING';
+    bomb.classList.add('lit');
+    startLoop('bombHoldLoop');
+    boomTimer = setTimeout(explode, Math.max(0, fuse));
+  };
+  const up = (now: number) => {
+    if (!holding) return;
+    const held = Math.max(0, now - t0);
+    if (held >= fuse) return explode();
+    holding = false;
+    if (boomTimer) clearTimeout(boomTimer);
+    stopLoop();
+    play('bombPass');
+    H.finish({ result: { heldMs: held }, headline: `+${fmtSec(held / 1000)} s`, sub: 'Banked and passed. Phew.', tier: null, perfect: false });
+  };
+  bz.addEventListener('pointerdown', (e) => {
+    const now = performance.now();
+    e.preventDefault();
+    try {
+      bz.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    down(now);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) bz.addEventListener(ev, () => up(performance.now()));
+  bz.addEventListener('contextmenu', (e) => e.preventDefault());
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.code !== 'Space' && e.key !== 'Enter') return;
+    const now = performance.now();
+    e.preventDefault();
+    if (!e.repeat) down(now);
+  };
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.code !== 'Space' && e.key !== 'Enter') return;
+    const now = performance.now();
+    e.preventDefault();
+    up(now);
+  };
+  document.addEventListener('keydown', onKeyDown, true);
+  document.addEventListener('keyup', onKeyUp, true);
+  bz.focus({ preventScroll: true });
+  return H.handle(() => {});
+}
+
+// ------------------------------------------------------------------ pick (tic tac toe)
+
+export function boardEl(board: BoardView, pickable: number[] | null, onPick?: (i: number) => void) {
+  const grid = h('div', { class: 'board', attrs: { role: 'grid', 'aria-label': 'Tic Tac Toe board' } });
+  board.cells.forEach((c, i) => {
+    const can = !!pickable && pickable.includes(i);
+    const inLine = board.line?.includes(i);
+    const cell = h(
+      can ? 'button' : 'div',
+      {
+        class: `cell${c.owner ? ' owned-' + c.owner : ''}${inLine ? ' line' : ''}${board.pickedCell === i ? ' picked' : ''}${can ? ' can' : ''}`,
+        attrs: {
+          role: 'gridcell',
+          'aria-label': `Cell ${i + 1}, target ${c.target} seconds${c.owner ? ', owned by ' + c.owner : ''}`,
+          ...(can ? { type: 'button' } : {}),
+        },
+      },
+      h('span', { class: 'cell-owner', text: c.owner ?? '' }),
+      h('span', { class: 'cell-target', text: `${c.target}s` }),
+    );
+    if (can && onPick) cell.addEventListener('click', () => onPick(i));
+    grid.appendChild(cell);
+  });
+  return grid;
+}
+
+function pickAttempt(root: HTMLElement, task: Task, board?: BoardView): AttemptHandle {
+  const el = h('section', { class: 'attempt' }, h('p', { class: 'target-label', text: 'Pick a cell to attack' }));
+  root.appendChild(el);
+  const H = makeHandle(el, () => {});
+  if (board) {
+    el.appendChild(
+      boardEl(board, task.cells ?? [], (i) => {
+        play('uiClick');
+        H.finish({ result: { cell: i }, headline: `Cell ${i + 1}`, sub: `Target ${board.cells[i].target}.00 s`, tier: null, perfect: false });
+      }),
+    );
+  }
+  return H.handle(() => {});
+}
+
+// ------------------------------------------------------------------ outcome panel
+
+export function outcomeEl(o: Outcome, who?: string) {
+  const el = h(
+    'div',
+    { class: `outcome tier-${o.tier ?? 'none'}${o.perfect ? ' perfect' : ''}`, attrs: { role: 'status' } },
+    who ? h('p', { class: 'outcome-who', text: who }) : null,
+    h('p', { class: 'outcome-head', text: o.headline }),
+    o.tier ? h('p', { class: 'outcome-tier', text: tierText(o.tier) }) : null,
+    h('p', { class: 'outcome-sub', text: o.sub }),
+  );
+  if (o.perfect && !reducedMotion()) {
+    const burst = h('div', { class: 'burst', attrs: { 'aria-hidden': 'true' } });
+    for (let i = 0; i < 14; i++) burst.appendChild(h('i', { style: { '--a': `${(i / 14) * 360}deg` } }));
+    el.appendChild(burst);
+  }
+  announce(`${o.headline}. ${o.tier ? tierText(o.tier) + '. ' : ''}${o.sub}`);
+  return el;
+}
+
+export function tierText(t: RevealTier) {
+  return { perfect: 'PERFECT', great: 'Great', good: 'Good', ok: 'Okay', miss: 'Way off' }[t];
+}
+
+/** Drum roll then the reveal sound that matches the tier. */
+export function revealSound(tier: RevealTier | null, delay = 900, volume = 1) {
+  if (!tier) return;
+  play('drumRoll', { volume });
+  setTimeout(() => {
+    const ev = ({ perfect: 'revealPerfect', great: 'revealGreat', good: 'revealGood', ok: 'revealOk', miss: 'revealMiss' } as const)[tier];
+    play(ev, { volume });
+    if (tier === 'miss') setTimeout(() => play('crowdGroan', { volume: volume * 0.7 }), 600);
+  }, delay);
+}
