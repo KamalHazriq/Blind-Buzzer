@@ -1,0 +1,142 @@
+import { mulberry32Step, shuffle } from '../core/rng';
+import { fmtSec, fmtSigned, revealTier } from '../core/score';
+import type { BaseState, ModeContext, ModeId, PlayerRef, RevealRow, StandingRow, Task, TaskResult, TeamId } from './types';
+
+export const COUNTDOWN_MS = 3000;
+export const SLACK_MS = 4000;
+
+export function baseState(modeId: ModeId, ctx: ModeContext<unknown>): BaseState {
+  return {
+    modeId,
+    phase: 'play',
+    round: 1,
+    players: ctx.players.map((p) => ({ ...p })),
+    rng: ctx.seed | 0,
+    teams: ctx.teams,
+    online: ctx.online,
+    dropped: {},
+    errStats: {},
+  };
+}
+
+export function rand(s: BaseState): number {
+  const [v, n] = mulberry32Step(s.rng);
+  s.rng = n;
+  return v;
+}
+
+export function randShuffle<T>(s: BaseState, arr: T[]): T[] {
+  return shuffle(arr, () => rand(s));
+}
+
+/** Random target in ms rounded to 10 ms. */
+export function randTargetMs(s: BaseState, minS: number, maxS: number): number {
+  return Math.round((minS + rand(s) * (maxS - minS)) * 100) * 10;
+}
+
+export function targetFromCfg(s: BaseState, cfg: string, minS = 2, maxS = 12): number {
+  const n = Number(cfg);
+  if (cfg !== 'random' && Number.isFinite(n) && n > 0) return n * 1000;
+  return randTargetMs(s, minS, maxS);
+}
+
+export const player = (s: BaseState, pid: string): PlayerRef =>
+  s.players.find((p) => p.id === pid) ?? { id: pid, name: '?', color: 'snow' };
+
+export const active = (s: BaseState) => s.players.filter((p) => !s.dropped[p.id]);
+
+export function recordErr(s: BaseState, pid: string, errMs: number) {
+  if (!Number.isFinite(errMs)) return;
+  const e = (s.errStats[pid] ??= { sum: 0, n: 0 });
+  e.sum += errMs / 1000;
+  e.n += 1;
+}
+
+export interface StopEval {
+  elapsedMs: number;
+  signedMs: number;
+  errMs: number; // Infinity on a miss
+  miss: boolean;
+}
+
+/** Score a stop attempt. A missing result, or a run past 2x target, is a miss. */
+export function evalStop(targetMs: number, r: TaskResult): StopEval {
+  const el = typeof r.elapsedMs === 'number' && Number.isFinite(r.elapsedMs) ? r.elapsedMs : NaN;
+  if (r.miss || !Number.isFinite(el) || el >= targetMs * 2) {
+    return { elapsedMs: Number.isFinite(el) ? el : targetMs * 2, signedMs: targetMs, errMs: Infinity, miss: true };
+  }
+  const signed = el - targetMs;
+  return { elapsedMs: el, signedMs: signed, errMs: Math.abs(signed), miss: false };
+}
+
+/** Errors compared at centisecond resolution, the precision players see. */
+export const cs = (ms: number) => (Number.isFinite(ms) ? Math.round(ms / 10) : Infinity);
+
+export function stopTask(id: string, pid: string, targetMs: number, label?: string, seeIt = true): Task {
+  return {
+    id,
+    pid,
+    kind: 'stop',
+    label: label ?? `Stop at ${fmtSec(targetMs / 1000)}`,
+    targetMs,
+    seeIt,
+    maxMs: targetMs * 2,
+    timeoutMs: targetMs * 2 + 5000 + COUNTDOWN_MS + SLACK_MS,
+  };
+}
+
+export function stopRow(s: BaseState, pid: string, ev: StopEval, tag?: string): RevealRow {
+  const p = player(s, pid);
+  return {
+    pid,
+    name: p.name,
+    color: p.color,
+    main: ev.miss ? 'MISS' : fmtSigned(ev.signedMs / 1000),
+    sub: `${fmtSec(ev.elapsedMs / 1000)} s`,
+    errMs: ev.errMs,
+    tier: revealTier(ev.errMs / 1000, ev.miss),
+    tag,
+  };
+}
+
+export const sortRows = (rows: RevealRow[]) =>
+  rows.slice().sort((a, b) => (a.errMs ?? Infinity) - (b.errMs ?? Infinity));
+
+/** Rank rows: equal keys share a rank. Lower key is better. */
+export function rankBy<T>(items: T[], key: (t: T) => number): (T & { rank: number })[] {
+  const sorted = items.slice().sort((a, b) => key(a) - key(b));
+  let rank = 0;
+  let prev: number | null = null;
+  return sorted.map((it, i) => {
+    const k = key(it);
+    if (prev === null || k !== prev) rank = i + 1;
+    prev = k;
+    return { ...it, rank };
+  });
+}
+
+export function standing(s: BaseState, pid: string, score: string, extra: Partial<StandingRow> = {}): Omit<StandingRow, 'rank'> {
+  const p = player(s, pid);
+  return { pid, name: p.name, color: p.color, team: p.team, score, ...extra };
+}
+
+export const fmtErrTotal = (ms: number) => (Number.isFinite(ms) ? `${fmtSec(ms / 1000)} s off` : 'MISS');
+
+// ---------- teams ----------
+
+export const teamMembers = (s: BaseState, t: TeamId) => s.players.filter((p) => p.team === t).map((p) => p.id);
+
+/** Uneven teams play as repeated 1v1 duels. Duels per round = larger team size; the smaller team cycles. */
+export function duelPairs(a: string[], b: string[]): [string, string][] {
+  if (!a.length || !b.length) return [];
+  const n = Math.max(a.length, b.length);
+  const out: [string, string][] = [];
+  for (let i = 0; i < n; i++) out.push([a[i % a.length], b[i % b.length]]);
+  return out;
+}
+
+export function winnersOf(rows: { id: string; rank: number }[]): string[] {
+  return rows.filter((r) => r.rank === 1).map((r) => r.id);
+}
+
+export const otherTeam = (t: TeamId): TeamId => (t === 'A' ? 'B' : 'A');

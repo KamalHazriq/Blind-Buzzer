@@ -1,0 +1,63 @@
+import { defineConfig, type Plugin } from 'vite';
+import { APP_NAME } from './src/config.ts';
+
+const base = (globalThis as any).process?.env?.BASE_PATH || '/scratch-01/';
+
+/** Emits manifest.webmanifest and a service worker that precaches every built file. */
+function pwa(): Plugin {
+  return {
+    name: 'gut-clock-pwa',
+    transformIndexHtml: (html) => html.replaceAll('%APP_NAME%', APP_NAME),
+    generateBundle(_opts, bundle) {
+      const manifest = {
+        name: APP_NAME,
+        short_name: APP_NAME,
+        description: 'Watch the timer, lose the digits, stop it by feel.',
+        start_url: './',
+        scope: './',
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#07090c',
+        theme_color: '#07090c',
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' },
+        ],
+      };
+      this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: JSON.stringify(manifest, null, 2) });
+      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
+      const precache = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', ...files];
+      const version = Date.now().toString(36);
+      const sw = `// generated at build time
+const CACHE = 'gutclock-${version}';
+const PRECACHE = ${JSON.stringify([...new Set(precache)])};
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  e.respondWith(
+    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    }).catch(() => (req.mode === 'navigate' ? caches.match('index.html') : Response.error())))
+  );
+});
+`;
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw });
+    },
+  };
+}
+
+export default defineConfig({
+  base,
+  plugins: [pwa()],
+  build: { target: 'es2020', sourcemap: false },
+  test: { environment: 'node', include: ['tests/**/*.test.ts'] },
+} as any);

@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { fits, getMode, MODES } from '../src/modes';
+import { allowedMs } from '../src/modes/survival';
+import { checkBoard } from '../src/modes/tictactoe';
+import { duelPairs } from '../src/modes/common';
+import type { Mode, PlayerRef, Task, TaskResult } from '../src/modes/types';
+
+const P = (n: number, teams?: ('A' | 'B')[]): PlayerRef[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}`, color: 'lime', ...(teams ? { team: teams[i] } : {}) }));
+
+function run(mode: Mode, s: any, answer: (t: Task) => TaskResult, max = 500) {
+  for (let i = 0; i < max && s.phase !== 'over'; i++) {
+    if (s.phase === 'reveal') {
+      mode.next(s);
+      continue;
+    }
+    const t = mode.tasks(s)[0];
+    if (!t) throw new Error('no task while playing');
+    mode.submit(s, t.id, answer(t));
+  }
+  return mode.summary(s);
+}
+
+const errBy = (offsets: Record<string, number>) => (t: Task): TaskResult => ({ elapsedMs: (t.targetMs ?? 3000) + (offsets[t.pid] ?? 0) });
+
+describe('modes', () => {
+  it('every mode has fields and a summary', () => {
+    for (const m of MODES) {
+      const ctxPlayers = P(m.id === 'tictactoe' ? 2 : 3, m.id === 'tictactoe' ? undefined : undefined);
+      const s = m.init({ players: ctxPlayers, cfg: m.defaultConfig(), seed: 1, teams: false, online: false });
+      expect(m.summary(s).title).toBeTruthy();
+      expect(m.tasks(s).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('closest to X: smallest error wins rounds', () => {
+    const m = getMode('closest')!;
+    const s = m.init({ players: P(3), cfg: { target: '5', rounds: '3' }, seed: 7, teams: false, online: false });
+    const sum = run(m, s, errBy({ p0: 300, p1: -40, p2: 120 }));
+    expect(sum.winners).toEqual(['p1']);
+    expect(sum.standings[0].pid).toBe('p1');
+  });
+
+  it('closest to X: auto stop past 2x target is a miss', () => {
+    const m = getMode('closest')!;
+    const s = m.init({ players: P(2), cfg: { target: '3', rounds: '1' }, seed: 7, teams: false, online: false });
+    const sum = run(m, s, (t) => ({ elapsedMs: t.pid === 'p0' ? 6000 : 3500 }));
+    expect(sum.winners).toEqual(['p1']);
+  });
+
+  it('closest teams: 1v3 plays 3 duels per round with lone player reused', () => {
+    expect(duelPairs(['a'], ['x', 'y', 'z'])).toEqual([['a', 'x'], ['a', 'y'], ['a', 'z']]);
+    expect(duelPairs(['a', 'b'], ['x', 'y', 'z'])).toEqual([['a', 'x'], ['b', 'y'], ['a', 'z']]);
+    const m = getMode('closest')!;
+    const s = m.init({ players: P(4, ['A', 'B', 'B', 'B']), cfg: { target: '5', rounds: '1' }, seed: 3, teams: true, online: false });
+    let loneAttempts = 0;
+    const sum = run(m, s, (t) => {
+      if (t.pid === 'p0') loneAttempts++;
+      return { elapsedMs: 5000 + (t.pid === 'p0' ? 10 : 200) };
+    });
+    expect(loneAttempts).toBe(3);
+    expect(sum.winnerTeam).toBe('A');
+  });
+
+  it('survival: shrinking margin and run ends on a miss', () => {
+    expect(allowedMs(1)).toBe(500);
+    expect(allowedMs(2)).toBeCloseTo(460);
+    expect(allowedMs(100)).toBe(50);
+    const m = getMode('survival')!;
+    const s = m.init({ players: P(2), cfg: {}, seed: 5, teams: false, online: false });
+    const sum = run(m, s, (t) => ({ elapsedMs: t.targetMs! + (t.pid === 'p0' ? 60 : 200) }));
+    // p1 at 200ms error survives while allowed >= 200: 500*0.92^(r-1) >= 200 -> r <= 11
+    const p1 = sum.standings.find((r) => r.pid === 'p1')!;
+    expect(p1.score).toBe('11 survived');
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('knockout: furthest off is out, tie triggers sudden death', () => {
+    const m = getMode('knockout')!;
+    const s = m.init({ players: P(3), cfg: { target: '5' }, seed: 9, teams: false, online: false });
+    // round 1: p1 and p2 tie for worst
+    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: 5000 + (t.pid === 'p0' ? 10 : 400) });
+    expect(s.phase).toBe('reveal');
+    expect(s.suddenDeath).toBe(true);
+    m.next(s);
+    expect(m.tasks(s).map((t: Task) => t.pid).sort()).toEqual(['p1', 'p2']);
+    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: 5000 + (t.pid === 'p1' ? 50 : 300) });
+    m.next(s);
+    expect(s.lives.p2).toBe(0);
+    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: 5000 + (t.pid === 'p1' ? 50 : 30) });
+    m.next(s);
+    const sum = m.summary(s);
+    expect(s.phase).toBe('over');
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('knockout teams: lives = ceil(largest/own)', () => {
+    const m = getMode('knockout')!;
+    const s = m.init({ players: P(6, ['A', 'B', 'B', 'B', 'B', 'B']), cfg: { target: '5' }, seed: 9, teams: true, online: true });
+    expect(s.lives.p0).toBe(5);
+    expect(s.lives.p1).toBe(1);
+  });
+
+  it('guess: error is |guess - actual|', () => {
+    const m = getMode('guess')!;
+    const s = m.init({ players: P(2), cfg: { rounds: '1', numpad: 'on' }, seed: 1, teams: false, online: false });
+    const sum = run(m, s, (t) => ({ elapsedMs: 4000, guessMs: t.pid === 'p0' ? 4100 : 5000 }));
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('match: setter locks, others match, roles rotate', () => {
+    const m = getMode('match')!;
+    const s = m.init({ players: P(3), cfg: {}, seed: 1, teams: false, online: false });
+    const setters: string[] = [];
+    const sum = run(m, s, (t) => {
+      if (t.id.endsWith(':set')) {
+        setters.push(t.pid);
+        return { elapsedMs: 4000 };
+      }
+      return { elapsedMs: 4000 + (t.pid === 'p2' ? 20 : 300) };
+    });
+    expect(setters).toEqual(['p0', 'p1', 'p2']);
+    expect(sum.standings[0].pid).toBe('p2');
+  });
+
+  it('build: sum of segments vs target', () => {
+    const m = getMode('build')!;
+    const s = m.init({ players: P(2), cfg: { target: '10', segments: '3', rounds: '1' }, seed: 1, teams: false, online: false });
+    const sum = run(m, s, (t) => ({ segmentsMs: t.pid === 'p0' ? [3000, 3000, 4050] : [3000, 3000, 3000] }));
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('ladder: 10 steps, lowest total error wins', () => {
+    const m = getMode('ladder')!;
+    const s = m.init({ players: P(2), cfg: {}, seed: 1, teams: false, online: false });
+    let steps = 0;
+    const sum = run(m, s, (t) => {
+      if (t.pid === 'p0') steps++;
+      return { elapsedMs: t.targetMs! + (t.pid === 'p0' ? 20 : 90) };
+    });
+    expect(steps).toBe(10);
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('tic tac toe: board win detection', () => {
+    expect(checkBoard(['X', 'X', 'X', null, null, null, null, null, null]).winner).toBe('X');
+    expect(checkBoard(['X', 'O', 'X', 'X', 'O', 'O', 'O', 'X', 'X']).winner).toBe('draw');
+    expect(checkBoard(Array(9).fill(null)).winner).toBe(null);
+  });
+
+  it('tic tac toe closest: closer attempt claims the cell, X wins a line', () => {
+    const m = getMode('tictactoe')!;
+    const s = m.init({ players: P(2), cfg: { difficulty: 'closest' }, seed: 1, teams: false, online: false });
+    const sum = run(m, s, (t) => {
+      if (t.kind === 'pick') return { cell: t.cells![0] };
+      return { elapsedMs: t.targetMs! + (t.pid === 'p0' ? 10 : 500) };
+    });
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('tic tac toe hard: a miss loses the turn', () => {
+    const m = getMode('tictactoe')!;
+    const s = m.init({ players: P(2), cfg: { difficulty: 'hard' }, seed: 1, teams: false, online: false });
+    const pick = m.tasks(s)[0];
+    m.submit(s, pick.id, { cell: 4 });
+    const att = m.tasks(s);
+    expect(att.length).toBe(1);
+    m.submit(s, att[0].id, { elapsedMs: att[0].targetMs! + 200 });
+    expect(s.owners[4]).toBe(null);
+    m.next(s);
+    expect(s.turn).toBe('O');
+  });
+
+  it('time bomb: hold past the fuse explodes, last one standing wins', () => {
+    const m = getMode('timebomb')!;
+    const s = m.init({ players: P(3), cfg: {}, seed: 1, teams: false, online: false });
+    const fuse = s.remainingMs;
+    const t1 = m.tasks(s)[0];
+    expect(t1.fuseMs).toBe(fuse);
+    m.submit(s, t1.id, { heldMs: 1000 });
+    expect(s.remainingMs).toBe(fuse - 1000);
+    expect(s.banked.p0).toBe(1000);
+    const t2 = m.tasks(s)[0];
+    expect(t2.pid).toBe('p1');
+    m.submit(s, t2.id, { heldMs: 99999, exploded: true });
+    expect(s.phase).toBe('reveal');
+    m.next(s);
+    const sum = run(m, s, (t) => (t.pid === 'p2' ? { heldMs: 0, exploded: true } : { heldMs: 100 }));
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('fits gives reasons', () => {
+    expect(fits(getMode('knockout')!, 'online', 2).reason).toBe('needs at least 3 players');
+    expect(fits(getMode('knockout')!, 'online', 2, true).ok).toBe(true);
+    expect(fits(getMode('tictactoe')!, 'online', 5).ok).toBe(true);
+    expect(fits(getMode('tictactoe')!, 'solo', 1).ok).toBe(false);
+    expect(fits(getMode('closest')!, 'solo', 1).ok).toBe(true);
+  });
+});
