@@ -30,7 +30,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'first_stop', title: 'First Stop', desc: 'Stop the clock once', icon: '⏱️' },
   { id: 'first_perfect', title: 'Bullseye', desc: 'Hit a perfect 0.00', icon: '🎯' },
   { id: 'perfect_3', title: 'Hat Trick', desc: '3 perfect hits in a row', icon: '🎩' },
-  { id: 'great_10', title: 'Metronome', desc: '10 attempts within 0.05 s', icon: '🎼' },
+  { id: 'great_10', title: 'Metronome', desc: '10 attempts within 0.10 s', icon: '🎼' },
   { id: 'survive_10', title: 'Still Ticking', desc: 'Survive 10 rounds in Survival', icon: '🫀' },
   { id: 'win_knockout', title: 'Last One Standing', desc: 'Win a Knockout', icon: '🥊' },
   { id: 'win_ttt', title: 'Three in a Row', desc: 'Win Tic Tac Toe', icon: '⌗' },
@@ -72,7 +72,7 @@ export function recordAttempt(signedErrSec: number, miss: boolean) {
       unlock('first_perfect');
       if (s.perfectRun >= 3) unlock('perfect_3');
     } else s.perfectRun = 0;
-    if (abs < 0.05) {
+    if (abs < 0.1) {
       s.greats++;
       if (s.greats >= 10) unlock('great_10');
     }

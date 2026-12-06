@@ -1,12 +1,12 @@
 import { APP_NAME, COLORS, colorById, DEFAULTS, FEATURES, TEAM_INFO } from '../../config';
-import { getLastName, getSettings, storage } from '../../core/storage';
+import { getLastName, storage } from '../../core/storage';
 import { currentStreak, getDaily, todayRec } from '../../game/daily';
 import { getLocalGame, startLocalGame, type LocalGame } from '../../game/local';
 import { recordAttempt, recordGame } from '../../game/progress';
 import { fits, getMode, MODES } from '../../modes';
 import type { PlayerRef, Task, TeamId } from '../../modes/types';
 import { play } from '../../sfx';
-import { outcomeEl, revealSound, runAttempt, type AttemptHandle } from '../attempt';
+import { outcomeEl, revealSound, runAttempt, scoringCard, type AttemptHandle } from '../attempt';
 import { announce, avatar, btn, clear, h, navigate, primary, segmented } from '../dom';
 import { bombEl, boardSummaryEl, modeCard, modePicker, revealEl, standingsEl } from '../views';
 
@@ -145,6 +145,7 @@ export function renderSetup(root: HTMLElement, modeId: string) {
           teams ? h('p', { class: 'muted small', text: 'Any split works. Uneven teams play as repeated 1v1 duels.' }) : null,
         ),
         fields.length ? h('section', { class: 'card' }, h('h2', { text: 'Settings' }), ...fields) : null,
+        scoringCard(mode.fields.some((f) => f.key === 'target') ? cfg.target : undefined),
         h('section', { class: 'card' }, h('h2', { text: 'Mode' }), modePicker(ctx, count, teams, mode.id, (id) => {
           d.modeId = id;
           history.replaceState(null, '', `#/setup/${id}`);
@@ -224,7 +225,7 @@ export function renderLocalPlay(root: HTMLElement): () => void {
     const stage = h('div', { class: 'stage' });
     const who = g.solo ? null : h('p', { class: 'who', text: nameOf(t.pid) });
     frame(who, sum.info && t.kind !== 'stop' ? h('p', { class: 'info', text: sum.info }) : null, stage);
-    handle = runAttempt(stage, t, { seeItMs: getSettings().seeItMs, board: sum.board });
+    handle = runAttempt(stage, t, { board: sum.board });
     handle.done.then((o) => {
       if (!alive) return;
       g.mode.submit(g.state, t.id, o.result);

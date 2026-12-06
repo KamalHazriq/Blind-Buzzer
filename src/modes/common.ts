@@ -35,9 +35,40 @@ export function randTargetMs(s: BaseState, minS: number, maxS: number): number {
   return Math.round((minS + rand(s) * (maxS - minS)) * 100) * 10;
 }
 
+export type Difficulty = 'easy' | 'medium' | 'hard';
+
+/** Target picker options shared by modes with a single target per round. */
+export const DIFFICULTY_OPTIONS = [
+  { value: 'easy', label: 'Easy' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'hard', label: 'Hard' },
+];
+
+export const DIFFICULTY_HINT: Record<Difficulty, string> = {
+  easy: 'Whole seconds, like 3.00',
+  medium: 'Tenths, like 4.60',
+  hard: 'Hundredths, like 5.89',
+};
+
+/**
+ * Random target in [minS, maxS]. Easy: whole seconds. Medium: tenths that are not whole.
+ * Hard: hundredths that are not round tenths. A number (old configs) is used as a fixed target.
+ */
 export function targetFromCfg(s: BaseState, cfg: string, minS = 2, maxS = 12): number {
   const n = Number(cfg);
-  if (cfg !== 'random' && Number.isFinite(n) && n > 0) return n * 1000;
+  if (cfg !== '' && Number.isFinite(n) && n > 0) return n * 1000;
+  const whole = minS + Math.floor(rand(s) * (maxS - minS + 1));
+  if (cfg === 'easy') return Math.min(maxS, whole) * 1000;
+  if (cfg === 'medium') {
+    const base = Math.min(maxS - 1, whole);
+    return base * 1000 + (1 + Math.floor(rand(s) * 9)) * 100;
+  }
+  if (cfg === 'hard') {
+    const base = Math.min(maxS - 1, whole);
+    let c = 1 + Math.floor(rand(s) * 99);
+    if (c % 10 === 0) c += 1 + Math.floor(rand(s) * 9);
+    return base * 1000 + c * 10;
+  }
   return randTargetMs(s, minS, maxS);
 }
 

@@ -12,8 +12,7 @@ export const FEATURES = {
 } as const;
 
 export const DEFAULTS = {
-  seeItMs: 2000,
-  perfectMs: 10,
+  perfectMs: 20,
   maxPlayersOnline: 8,
   maxPlayersLocal: 6,
   nameMax: 12,

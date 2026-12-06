@@ -1,5 +1,5 @@
 import { fmtSec } from '../core/score';
-import { baseState, cs, evalStop, player, rankBy, recordErr, sortRows, standing, stopRow, stopTask, targetFromCfg, teamMembers, type StopEval } from './common';
+import { baseState, cs, evalStop, player, rankBy, recordErr, sortRows, standing, stopRow, stopTask, targetFromCfg, DIFFICULTY_OPTIONS, teamMembers, type StopEval } from './common';
 import type { BaseState, Mode, RevealRow, Summary, TeamId } from './types';
 
 export interface KnockoutCfg {
@@ -54,19 +54,9 @@ export const knockout: Mode<S, KnockoutCfg> = {
   onlineTeamsMin: 2,
   teams: true,
   fields: [
-    {
-      key: 'target',
-      label: 'Target',
-      options: [
-        { value: '3', label: '3 s' },
-        { value: '5', label: '5 s' },
-        { value: '7', label: '7 s' },
-        { value: '10', label: '10 s' },
-        { value: 'random', label: 'Random' },
-      ],
-    },
+    { key: 'target', label: 'Difficulty', options: DIFFICULTY_OPTIONS },
   ],
-  defaultConfig: () => ({ target: 'random' }),
+  defaultConfig: () => ({ target: 'easy' }),
   init(ctx) {
     const s = baseState('knockout', ctx) as S;
     s.cfg = { ...ctx.cfg };

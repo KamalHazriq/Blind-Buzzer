@@ -13,6 +13,7 @@ import {
   cleanName, parseClientMsg, parseHostMsg, REJECT_TEXT,
   type ClientMsg, type LobbyPlayer, type LobbyState, type RejectReason, type RoomSettings,
 } from './protocol';
+import type { LiveClock } from './protocol';
 import type { Transport } from './transport';
 
 export type ConnState = 'connecting' | 'connected' | 'degraded' | 'error';
@@ -120,6 +121,7 @@ export class Room {
   private issued = new Map<string, number>();
   private revealKey: string | null = null;
   private revealTimer: ReturnType<typeof setTimeout> | null = null;
+  private live: Record<string, LiveClock> = {};
   private profile: { name: string; color: string };
   private resolveTimeoutMs: number;
 
@@ -291,6 +293,12 @@ export class Room {
     this.send({ t: 'setReady', ready });
   }
 
+  /** Tell the room my timer is running (shown on everyone's live clocks). */
+  reportStart(taskId: string) {
+    if (this.isHost) this.hostApply({ t: 'started', taskId }, this.playerId, null);
+    else this.send({ t: 'started', taskId });
+  }
+
   submitResult(taskId: string, result: TaskResult) {
     this.submitted.add(taskId);
     if (this.isHost) this.hostApply({ t: 'result', taskId, result }, this.playerId, null);
@@ -359,6 +367,7 @@ export class Room {
     this.issued.clear();
     this.submitted.clear();
     this.revealKey = null;
+    this.live = {};
     s.status = 'playing';
     s.game = { gameNo: (s.game?.gameNo ?? 0) + 1, summary: mode.summary(this.gs), tasks: [] };
     this.event('gameStart');
@@ -370,6 +379,7 @@ export class Room {
   next() {
     if (!this.isHost || !this.gs || !this.mode || this.gs.phase !== 'reveal') return;
     this.mode.next(this.gs);
+    this.live = {};
     this.afterGameChange();
   }
 
@@ -490,11 +500,20 @@ export class Room {
         s.players[fromId] = { ...me, ready: msg.ready };
         return this.commit();
       }
+      case 'started': {
+        if (s.status !== 'playing' || !this.mode || !this.gs) return;
+        const task = this.mode.tasks(this.gs).find((t: Task) => t.id === msg.taskId);
+        if (!task || task.pid !== fromId) return;
+        if (this.live[fromId]?.task === msg.taskId) return;
+        this.live[fromId] = { task: msg.taskId, st: 'run' };
+        return this.afterGameChange();
+      }
       case 'result': {
         if (s.status !== 'playing' || !this.mode || !this.gs) return;
         const task = this.mode.tasks(this.gs).find((t: Task) => t.id === msg.taskId);
         if (!task || task.pid !== fromId) return; // not yours, or stale
         if (!submitTask(this.mode, this.gs, msg.taskId, msg.result)) return;
+        this.live[fromId] = { task: msg.taskId, st: 'done' };
         if (fromId !== this.playerId) this.event('otherResult', me.name);
         return this.afterGameChange();
       }
@@ -542,6 +561,7 @@ export class Room {
       gameNo: s.game?.gameNo ?? 1,
       summary,
       tasks: tasks.map(({ fuseMs: _f, ...pub }) => pub),
+      live: { ...this.live },
     };
     if (this.gs.phase === 'reveal') {
       const key = `${s.game.gameNo}:${this.gs.round}:${summary.roundLabel}`;

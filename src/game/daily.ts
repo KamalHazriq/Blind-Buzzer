@@ -71,7 +71,7 @@ export function msToNextUtcMidnight(now = Date.now()): number {
 }
 
 export function closenessRow(absSec: number): string {
-  const greens = absSec < 0.01 ? 5 : absSec < 0.05 ? 4 : absSec < 0.15 ? 3 : absSec < 0.4 ? 2 : absSec < 1 ? 1 : 0;
+  const greens = absSec < 0.02 ? 5 : absSec < 0.1 ? 4 : absSec < 0.25 ? 3 : absSec < 0.5 ? 2 : absSec < 1 ? 1 : 0;
   return '🟩'.repeat(greens) + '⬛'.repeat(5 - greens);
 }
 

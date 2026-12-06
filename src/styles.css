@@ -271,23 +271,65 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .play .who { text-align: center; font-weight: 800; font-size: 1.25rem; margin: 0; }
 .info { text-align: center; color: var(--muted); margin: 0; }
 .stage { display: grid; gap: 1rem; }
-.attempt { display: grid; justify-items: center; gap: clamp(0.5rem, 1.8vh, 1rem); text-align: center; }
+.attempt { display: grid; justify-items: center; gap: clamp(0.6rem, 2vh, 1.1rem); text-align: center; }
+.attempt .clock.led:not(.mini) { margin-bottom: 1.4rem; }
 .target-label { font-size: clamp(1.3rem, 3vw, 1.8rem); font-weight: 850; letter-spacing: -0.02em; margin: 0; }
-.clock { position: relative; width: min(70vw, 34vh, 300px); aspect-ratio: 1; display: grid; place-items: center; }
-.ring {
-  position: absolute; inset: 0; border-radius: 50%;
-  background: radial-gradient(circle, rgba(93, 255, 122, 0.06) 55%, transparent 70%);
-  border: 2px solid rgba(93, 255, 122, 0.25);
-  box-shadow: 0 0 0 10px rgba(93, 255, 122, 0.04), inset 0 0 40px rgba(93, 255, 122, 0.12);
+.clock.led {
+  --led: #ff2b2b;
+  position: relative; display: grid; place-items: center; width: min(92vw, 520px); padding: 1.4rem 1.6rem 1.2rem;
+  border-radius: 14px; background: linear-gradient(180deg, #1b1f24, #0b0d10 60%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 6px #050607, inset 0 0 0 7px rgba(255, 255, 255, 0.06), 0 18px 50px rgba(0, 0, 0, 0.6);
 }
-.clock.running .ring { animation: pulse 1.6s ease-in-out infinite; border-color: rgba(93, 255, 122, 0.55); }
-.clock.stopped .ring { animation: none; border-color: var(--border-strong); }
-@keyframes pulse { 0%, 100% { transform: scale(1); opacity: 0.7; } 50% { transform: scale(1.035); opacity: 1; } }
-.digits {
-  font: 800 clamp(3rem, 9vh, 5.4rem)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em;
-  color: var(--green); text-shadow: 0 0 24px rgba(93, 255, 122, 0.6), 0 0 2px #d4ffdc; transition: opacity 0.45s ease;
+.clock.led::after { content: ''; position: absolute; left: 50%; bottom: -26px; width: 14px; height: 26px; transform: translateX(-50%); background: linear-gradient(90deg, #111, #333, #111); border-radius: 0 0 4px 4px; }
+.led-ghost, .led-digits {
+  grid-area: 1 / 1; font: 700 clamp(2.6rem, 10vw, 4.6rem)/1 'DSEG7', 'Share Tech Mono', var(--mono);
+  font-variant-numeric: tabular-nums; letter-spacing: 0.04em; padding: 0.6rem 1rem; border-radius: 6px;
 }
-.clock.hidden .digits { opacity: 0; }
+.led-ghost { color: rgba(255, 43, 43, 0.06); background: #060000; box-shadow: inset 0 2px 14px rgba(0, 0, 0, 0.9); }
+.led-digits { color: var(--led); text-shadow: 0 0 6px rgba(255, 43, 43, 0.9), 0 0 22px rgba(255, 43, 43, 0.55); transition: opacity 0.25s; }
+.clock.led.hidden .led-digits { opacity: 0.35; text-shadow: none; }
+.led-lamp { position: absolute; top: 0.55rem; right: 0.8rem; width: 9px; height: 9px; border-radius: 50%; background: #3a0a0a; }
+.clock.led.running .led-lamp { background: var(--led); box-shadow: 0 0 10px var(--led); animation: blink 1s steps(2, start) infinite; }
+.clock.led.stopped .led-lamp { background: var(--green); box-shadow: 0 0 10px var(--green); }
+@keyframes blink { to { visibility: hidden; } }
+.clock.led.mini { width: 100%; padding: 0.55rem 0.6rem 0.5rem; border-radius: 10px; box-shadow: inset 0 0 0 3px #050607, 0 6px 18px rgba(0, 0, 0, 0.5); }
+.clock.led.mini::after { display: none; }
+.clock.led.mini .led-ghost, .clock.led.mini .led-digits { font-size: clamp(1.1rem, 3.2vw, 1.55rem); padding: 0.3rem 0.45rem; }
+.clock.led.mini .led-lamp { top: 0.3rem; right: 0.4rem; width: 6px; height: 6px; }
+
+/* everyone's clock, side by side */
+.live-clocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin-bottom: 0.4rem; }
+.mini-clock { display: grid; gap: 0.35rem; padding: 0.55rem; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.mini-clock.me { border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+.mini-head { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; min-width: 0; }
+.mini-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.mini-note { color: var(--muted); font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; text-align: center; }
+.mini-clock.run .clock.led { }
+.mini-clock.run .led-digits { opacity: 0.35; text-shadow: none; }
+.mini-clock.run .led-lamp { background: #ff2b2b; box-shadow: 0 0 8px #ff2b2b; animation: blink 1s steps(2, start) infinite; }
+.mini-clock.run .mini-note { color: #ff6b6b; }
+.mini-clock.ready .mini-note { color: var(--warn); }
+.mini-clock.done .led-lamp { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.mini-clock.done .mini-note { color: var(--green); }
+.mini-clock.shown.tier-perfect .mini-note { color: var(--gold); }
+.mini-clock.shown.tier-great .mini-note { color: var(--green); }
+.mini-clock.shown.tier-good .mini-note { color: #9be7ff; }
+.mini-clock.shown.tier-ok .mini-note { color: var(--warn); }
+.mini-clock.shown.tier-miss .mini-note { color: var(--bad); }
+
+/* scoring legend */
+.tier-legend { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tl { display: grid; text-align: center; flex: 1 1 80px; padding: 0.45rem 0.5rem; border-radius: 10px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border); }
+.tl b { font-size: 0.82rem; }
+.tl small { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.75rem; }
+.tl.tier-perfect b { color: var(--gold); } .tl.tier-great b { color: var(--green); } .tl.tier-good b { color: #9be7ff; }
+.tl.tier-ok b { color: var(--warn); } .tl.tier-miss b { color: var(--bad); }
+.tier-legend.compact { gap: 0.3rem; justify-content: center; }
+.tier-legend.compact .tl { flex: 0 1 auto; padding: 0.25rem 0.55rem; display: flex; gap: 0.35rem; align-items: baseline; }
+.tier-legend.compact .tl b { font-size: 0.72rem; }
+.tier-legend.compact .tl small { font-size: 0.7rem; }
 .attempt-status { min-height: 1.6em; font-weight: 650; color: var(--muted); font-size: 1.05rem; margin: 0; }
 .buzzer {
   width: min(74vw, 30vh, 280px); aspect-ratio: 1; border-radius: 50%; cursor: pointer;
@@ -479,7 +521,7 @@ button.cell { cursor: pointer; }
   .mini-board i { width: 26px; height: 26px; }
 }
 @media (max-height: 640px) {
-  .clock { width: min(60vw, 28vh); }
+  .clock.led:not(.mini) { padding: 0.8rem 1rem; }
   .buzzer { width: min(60vw, 26vh); }
 }
 

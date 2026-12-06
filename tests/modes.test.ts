@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fits, getMode, MODES } from '../src/modes';
 import { allowedMs } from '../src/modes/survival';
 import { checkBoard } from '../src/modes/tictactoe';
-import { duelPairs } from '../src/modes/common';
+import { baseState, duelPairs, targetFromCfg } from '../src/modes/common';
 import type { Mode, PlayerRef, Task, TaskResult } from '../src/modes/types';
 
 const P = (n: number, teams?: ('A' | 'B')[]): PlayerRef[] =>
@@ -208,5 +208,36 @@ describe('modes', () => {
     expect(fits(getMode('tictactoe')!, 'online', 5).ok).toBe(true);
     expect(fits(getMode('tictactoe')!, 'solo', 1).ok).toBe(false);
     expect(fits(getMode('closest')!, 'solo', 1).ok).toBe(true);
+  });
+
+  it('difficulty picks whole, tenth and hundredth targets', () => {
+    const s = baseState('closest', { players: P(1), cfg: {}, seed: 7, teams: false, online: false });
+    for (let i = 0; i < 200; i++) {
+      const e = targetFromCfg(s, 'easy', 1, 10);
+      expect(e % 1000).toBe(0);
+      expect(e).toBeGreaterThanOrEqual(1000);
+      expect(e).toBeLessThanOrEqual(10000);
+      const m = targetFromCfg(s, 'medium', 1, 10);
+      expect(m % 100).toBe(0);
+      expect(m % 1000).not.toBe(0);
+      const h = targetFromCfg(s, 'hard', 1, 10);
+      expect(h % 10).toBe(0);
+      expect(h % 100).not.toBe(0);
+      expect(h).toBeLessThan(10000);
+    }
+  });
+
+  it('build the time: tag teams relay one segment per teammate', () => {
+    const m = getMode('build')!;
+    const s: any = m.init({ players: P(6), cfg: { target: 'easy', segments: '3', rounds: '1', play: '3' }, seed: 3, teams: false, online: true });
+    expect(s.groups).toEqual([['p0', 'p3'], ['p1', 'p4'], ['p2', 'p5']]);
+    // all three groups start at once, then hand over
+    expect(m.tasks(s).map((t) => t.pid)).toEqual(['p0', 'p1', 'p2']);
+    const third = s.targetMs / 3;
+    const off: Record<string, number> = { p0: 0, p3: 0, p1: 200, p4: 200, p2: 900, p5: 0 };
+    const sum = run(m, s, (t) => ({ elapsedMs: third + (off[t.pid] ?? 0) }));
+    expect(s.groupSegs[0].length).toBe(3);
+    expect(sum.winners.sort()).toEqual(['p0', 'p3']);
+    expect(sum.standings.find((r) => r.pid === 'p3')!.sub).toBe('Team Volt');
   });
 });

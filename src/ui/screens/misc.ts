@@ -37,7 +37,7 @@ export function renderDaily(root: HTMLElement): () => void {
         clear(root);
         const stage = h('div', { class: 'stage' });
         root.appendChild(h('main', { class: 'screen play' }, h('header', { class: 'bar' }, h('div', { class: 'bar-title' }, h('b', { text: 'Daily Challenge' }), h('small', { text: key }))), stage));
-        handle = runAttempt(stage, stopTask('daily', 'me', target, `Daily: stop at ${fmtSec(target / 1000)}`), { seeItMs: getSettings().seeItMs });
+        handle = runAttempt(stage, stopTask('daily', 'me', target, `Daily: stop at ${fmtSec(target / 1000)}`), {});
         handle.done.then((o) => {
           const el = o.result.elapsedMs ?? target * 2;
           recordDaily(el, key);
@@ -147,7 +147,6 @@ export function renderSettings(root: HTMLElement) {
         cat('ui', 'Menu sounds', 'catUi'), cat('game', 'Gameplay sounds', 'catGame'), cat('crowd', 'Crowd', 'catCrowd'),
         'vibrate' in navigator ? onoff('Vibration', s.vibration, 'vibration') : null),
       h('section', { class: 'card' }, h('h2', { text: 'Gameplay' }),
-        segmented('See-it window', ['0', '1000', '2000', '3000'].map((v) => ({ value: v, label: `${Number(v) / 1000} s` })), String(s.seeItMs), (v) => set({ seeItMs: Number(v) })),
         h('p', { class: 'muted small', text: 'How long the digits stay visible before they hide.' }),
         segmented('Reduced motion', [{ value: 'auto', label: 'System' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], s.reducedMotion, (v) => set({ reducedMotion: v as Settings['reducedMotion'] }))),
       h('section', { class: 'card' }, h('h2', { text: 'Data' }),
