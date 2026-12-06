@@ -302,4 +302,69 @@ describe('modes', () => {
     expect(sum.winners).toEqual(['p0']);
     expect(sum.standings[0].score).toBe('9 pts');
   });
+
+  it('random targets do not repeat back to back, and max seconds caps them', () => {
+    const m = getMode('closest')!;
+    for (let seed = 1; seed < 30; seed++) {
+      const s: any = m.init({ players: P(2), cfg: { target: 'easy', rounds: '5', maxs: '10' }, seed, teams: false, online: false });
+      const seen: number[] = [];
+      run(m, s, (t) => {
+        if (seen[seen.length - 1] !== t.targetMs) seen.push(t.targetMs!);
+        return { elapsedMs: t.targetMs! };
+      });
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen.length).toBe(5);
+    }
+    for (let seed = 1; seed < 30; seed++) {
+      const s: any = m.init({ players: P(2), cfg: { target: 'hard', rounds: '1', maxs: '5' }, seed, teams: false, online: false });
+      expect(s.targetMs).toBeLessThanOrEqual(5000);
+    }
+  });
+
+  it('rounds can be set up to 20', () => {
+    const m = getMode('closest')!;
+    const s: any = m.init({ players: P(2), cfg: { target: 'medium', rounds: '20' }, seed: 2, teams: false, online: false });
+    expect(m.summary(s).roundLabel).toBe('Round 1 of 20');
+  });
+
+  it('tic tac toe: nine different random cell times, not always 1 to 9', () => {
+    const m = getMode('tictactoe')!;
+    const a: any = m.init({ players: P(2), cfg: { difficulty: 'closest', cellTimes: 'hard', maxs: '15' }, seed: 5, teams: false, online: false });
+    expect(new Set(a.cells).size).toBe(9);
+    expect(a.cells.some((c: number) => c % 1000 !== 0)).toBe(true);
+    const b: any = m.init({ players: P(2), cfg: { difficulty: 'closest', cellTimes: 'easy', maxs: '15' }, seed: 9, teams: false, online: false });
+    expect(new Set(b.cells).size).toBe(9);
+  });
+
+  it('tic tac toe: a dead board ends early and goes to sudden death', () => {
+    expect(checkBoard(['X', 'O', 'X', null, 'O', null, 'O', 'X', null]).winner).toBe(null);
+    expect(checkBoard(['X', 'O', 'X', 'X', 'O', null, 'O', 'X', 'O']).winner).toBe('draw');
+    const m = getMode('tictactoe')!;
+    const s: any = m.init({ players: P(2), cfg: { difficulty: 'closest' }, seed: 1, teams: false, online: false });
+    s.owners = ['X', 'O', 'X', 'X', 'O', null, 'O', 'X', null];
+    const pick = m.tasks(s)[0];
+    m.submit(s, pick.id, { cell: 8 });
+    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: t.targetMs! + (t.pid === 'p1' ? 5 : 300) });
+    expect(s.owners[8]).toBe('O');
+    expect(s.tiebreak).toBe(true);
+    m.next(s);
+    const sd = m.tasks(s);
+    expect(sd.length).toBe(2);
+    expect(sd[0].label).toMatch(/Sudden death/);
+    for (const t of sd) m.submit(s, t.id, { elapsedMs: t.targetMs! + (t.pid === 'p0' ? 20 : 400) });
+    m.next(s);
+    const sum = m.summary(s);
+    expect(sum.phase).toBe('over');
+    expect(sum.winners).toEqual(['p0']);
+  });
+
+  it('guess the time (auto): the hidden run time from the host is the answer', () => {
+    const m = getMode('guess')!;
+    const s: any = m.init({ players: P(2), cfg: { how: 'auto', rounds: '1', numpad: 'on', maxs: '10' }, seed: 3, teams: false, online: true });
+    const tasks = m.tasks(s);
+    expect(tasks.every((t) => typeof t.runMs === 'number' && t.runMs! >= 2000 && t.runMs! <= 10000)).toBe(true);
+    // a client lying about elapsed time changes nothing
+    const sum = run(m, s, (t) => ({ elapsedMs: 1, guessMs: t.pid === 'p0' ? t.runMs! + 50 : t.runMs! + 900 }));
+    expect(sum.winners).toEqual(['p0']);
+  });
 });

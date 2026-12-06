@@ -1,11 +1,13 @@
 import { fmtSec } from '../core/score';
-import { baseState, cs, evalStop, player, rankBy, recordErr, sortRows, standing, stopRow, stopTask, targetFromCfg, cfgTarget, DIFFICULTY_OPTIONS, teamMembers, type StopEval } from './common';
+import { baseState, cs, evalStop, player, rankBy, recordErr, sortRows, standing, stopRow, stopTask, DIFFICULTY_OPTIONS, pickTarget, MAX_SECONDS_FIELD, teamMembers, type StopEval } from './common';
 import type { BaseState, Mode, RevealRow, Summary, TeamId } from './types';
 
 export interface KnockoutCfg {
   target: string;
   /** Seconds typed by the host when target is 'custom'. */
   custom?: string;
+  /** Longest random target in seconds. */
+  maxs?: string;
 }
 
 interface S extends BaseState {
@@ -57,8 +59,9 @@ export const knockout: Mode<S, KnockoutCfg> = {
   teams: true,
   fields: [
     { key: 'target', label: 'Difficulty', options: DIFFICULTY_OPTIONS },
+    MAX_SECONDS_FIELD,
   ],
-  defaultConfig: () => ({ target: 'easy' }),
+  defaultConfig: () => ({ target: 'easy', maxs: '10' }),
   init(ctx) {
     const s = baseState('knockout', ctx) as S;
     s.cfg = { ...ctx.cfg };
@@ -78,7 +81,7 @@ export const knockout: Mode<S, KnockoutCfg> = {
     s.suddenDeath = false;
     s.results = {};
     s.revealRows = [];
-    s.targetMs = targetFromCfg(s, cfgTarget(s.cfg), 2, 10);
+    s.targetMs = pickTarget(s, s.cfg, 2, 10);
     return s;
   },
   tasks(s) {
@@ -116,7 +119,7 @@ export const knockout: Mode<S, KnockoutCfg> = {
     s.revealRows = [];
     s.revealNote = undefined;
     if (!s.suddenDeath) s.participants = aliveIds(s);
-    s.targetMs = targetFromCfg(s, cfgTarget(s.cfg), 2, 10);
+    s.targetMs = pickTarget(s, s.cfg, 2, 10);
     s.phase = 'play';
   },
   summary(s): Summary {

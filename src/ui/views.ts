@@ -228,11 +228,11 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
 // ------------------------------------------------------------------ mode info sheet
 
 const HOW_TO: Record<string, string[]> = {
-  tictactoe: ['Two players, X and O. Each cell has a time on it.', 'On your turn pick a cell, then stop the blind clock on that time.', 'Hit it within the difficulty window to claim the cell (or steal it).', 'Three in a row wins.'],
+  tictactoe: ['Two players, X and O. Each cell has a time on it.', 'On your turn pick a cell, then stop the blind clock on that time.', 'Hit it within the difficulty window to claim the cell (or steal it).', 'Three in a row wins. If nobody can make a line, it goes to sudden death: closest to one time wins.'],
   closest: ['Everyone gets the same target, like 4.60.', 'Press START, the clock goes blind, press STOP when you feel the time.', 'Smallest error wins the round. Most rounds won wins the game.'],
   survival: ['A new random target every round.', 'Stay inside the allowed window or you are out.', 'The window shrinks each round. Last one standing wins.'],
   knockout: ['Everyone shoots at the same target.', 'Whoever is furthest off is knocked out.', 'Ties go to sudden death. Last one in wins.'],
-  guess: ['No target this time. Start and stop whenever you like.', 'Then guess how long it ran.', 'Closest guess wins.'],
+  guess: ['Press START. The clock runs blind and buzzes when it stops by itself, after a secret time.', 'Count in your head, then guess how long it ran.', 'Everyone gets their own secret time. Closest guess wins.', 'Host can switch to "You stop it": stop whenever you like, then guess.'],
   match: ['One player locks in a secret time.', 'Everyone else tries to match it blind.', 'Closest to the secret time scores.'],
   build: ['Hit a total time using several blind start-stop segments.', 'Play solo, or as tag teams: teammates take one segment each.', 'Closest total wins.'],
   timebomb: ['A bomb with a hidden fuse goes round the group.', 'Hold to bank seconds, release to pass it on.', 'If it blows while you hold it you are out. Most banked among survivors wins.'],

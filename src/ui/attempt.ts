@@ -55,7 +55,7 @@ const isTrigger = (e: KeyboardEvent) => (e.code === 'Space' || e.key === ' ' || 
 
 /**
  * Rectangular LED panel. Unlit "88:88:88" segments sit behind the lit digits.
- * The clock is blind from the start: once running the lit digits go dark and only the status lamp blinks.
+ * The clock is blind from the start: once running the lit digits go dark and the status lamp stays lit (no blinking, so it gives no rhythm).
  */
 export function ledPanel(text = fmtLed(0), extra = '', color?: string) {
   const digits = h('span', { class: 'led-digits', text, attrs: { 'aria-hidden': 'true' } });
@@ -193,6 +193,9 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
   const el = h('section', { class: 'attempt', attrs: { 'aria-label': 'Timer' } }, label, face, status, bz, legend);
   root.appendChild(el);
 
+  /** Guess the Time (auto): the clock stops itself at this hidden time. */
+  const autoRun = isGuess && task.runMs !== undefined ? task.runMs : null;
+  const autoAt = autoRun ?? task.maxMs;
   /** No countdown and no preview: the player's own press starts a blind clock, the next press stops it. */
   let state: 'armed' | 'running' | 'stopped' = 'armed';
   let t0 = 0;
@@ -212,13 +215,13 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     if (state !== 'running') return;
     state = 'stopped';
     markBuzz();
-    const elapsed = auto ? task.maxMs : Math.max(0, now - t0);
+    const elapsed = auto ? autoAt : Math.max(0, now - t0);
     cancelAnimationFrame(raf);
     stopLoop();
     bz.disabled = true;
     face.classList.remove('running');
     face.classList.add('stopped');
-    if (!auto) play('buzzPress');
+    if (!auto || autoRun !== null) play('buzzPress');
     if (isGuess) {
       showGuess(elapsed, auto);
       return;
@@ -230,7 +233,7 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
   const DOUBLE_PRESS_MS = 150;
   const press = (now: number) => {
     if (state === 'armed') begin(now);
-    else if (state === 'running' && now - t0 >= DOUBLE_PRESS_MS) stop(now, false);
+    else if (state === 'running' && autoRun === null && now - t0 >= DOUBLE_PRESS_MS) stop(now, false);
   };
   const onPointer = (e: PointerEvent) => {
     const now = performance.now(); // capture first
@@ -248,7 +251,7 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     press(now);
   };
   const onVis = () => {
-    if (state === 'running' && performance.now() - t0 >= task.maxMs) stop(performance.now(), true);
+    if (state === 'running' && performance.now() - t0 >= autoAt) stop(performance.now(), true);
   };
   bz.addEventListener('pointerdown', onPointer);
   document.addEventListener('keydown', onKey, true);
@@ -257,23 +260,24 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
   const draw = () => {
     if (state !== 'running') return;
     const el = performance.now() - t0;
-    if (el >= task.maxMs) return stop(performance.now(), true);
+    if (el >= autoAt) return stop(performance.now(), true);
     raf = requestAnimationFrame(draw);
   };
 
   const begin = (now: number) => {
     state = 'running';
     t0 = now;
-    setBuzzerLabel(bz, 'STOP');
+    setBuzzerLabel(bz, autoRun !== null ? 'COUNT IN YOUR HEAD' : 'STOP');
     bz.classList.add('live-run');
+    if (autoRun !== null) bz.disabled = true;
     face.classList.add('running', 'hidden');
     digits.textContent = '--:--:--';
     play('go');
-    status.textContent = 'Running blind. Stop by feel';
-    announce('Running. Stop by feel.');
+    status.textContent = autoRun !== null ? 'Running blind. It will buzz when it stops' : 'Running blind. Stop by feel';
+    announce(autoRun !== null ? 'Running. Count in your head until it buzzes.' : 'Running. Stop by feel.');
     startLoop('runningLoop');
     opts.onStart?.();
-    timers.push(setTimeout(() => stop(performance.now(), true), task.maxMs + 50));
+    timers.push(setTimeout(() => stop(performance.now(), true), autoAt + 50));
     raf = requestAnimationFrame(draw);
   };
 
@@ -281,11 +285,13 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
   bz.focus({ preventScroll: true });
 
   function showGuess(actualMs: number, auto: boolean) {
-    status.textContent = auto ? 'Time ran out at 20 s' : 'How long did it run?';
-    const out = h('output', { class: 'guess-out', text: '5.0 s', attrs: { for: 'guess-slider' } });
-    const slider = h('input', { attrs: { id: 'guess-slider', type: 'range', min: '0', max: '20', step: '0.1', value: '5', 'aria-label': 'Your guess in seconds' } });
+    const maxG = Math.max(5, Math.round(task.maxMs / 1000));
+    status.textContent = autoRun !== null ? 'Buzz! It stopped. How long did it run?' : auto ? `Time ran out at ${maxG} s` : 'How long did it run?';
+    const mid = Math.round(maxG / 2);
+    const out = h('output', { class: 'guess-out', text: `${mid}.0 s`, attrs: { for: 'guess-slider' } });
+    const slider = h('input', { attrs: { id: 'guess-slider', type: 'range', min: '0', max: String(maxG), step: '0.1', value: String(mid), 'aria-label': 'Your guess in seconds' } });
     slider.addEventListener('input', () => (out.textContent = `${Number(slider.value).toFixed(1)} s`));
-    const num = h('input', { class: 'numpad-input', attrs: { type: 'number', inputmode: 'decimal', min: '0', max: '20', step: '0.01', placeholder: '0.00', 'aria-label': 'Type your guess in seconds' } });
+    const num = h('input', { class: 'numpad-input', attrs: { type: 'number', inputmode: 'decimal', min: '0', max: String(maxG), step: '0.01', placeholder: '0.00', 'aria-label': 'Type your guess in seconds' } });
     let mode: 'slider' | 'pad' = 'slider';
     const sliderBox = h('div', { class: 'guess-slider' }, slider, out);
     const padBox = h('div', { class: 'guess-pad hidden-block' }, num);
@@ -300,7 +306,7 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
       : null;
     const submit = btn('Lock guess', () => {
       const g = mode === 'pad' ? Number(num.value) : Number(slider.value);
-      const guessMs = Math.max(0, Math.min(20, Number.isFinite(g) ? g : 0)) * 1000;
+      const guessMs = Math.max(0, Math.min(maxG, Number.isFinite(g) ? g : 0)) * 1000;
       const err = (guessMs - actualMs) / 1000;
       H.finish({
         result: auto ? { elapsedMs: actualMs, guessMs, miss: false } : { elapsedMs: actualMs, guessMs },
@@ -604,6 +610,8 @@ function holdAttempt(root: HTMLElement, task: Task, onStart?: () => void): Attem
 
 // ------------------------------------------------------------------ pick (tic tac toe)
 
+const cellTime = (t: number) => (Number.isInteger(t) ? String(t) : fmtSec(t));
+
 export function boardEl(board: BoardView, pickable: number[] | null, onPick?: (i: number) => void) {
   const grid = h('div', { class: 'board', attrs: { role: 'grid', 'aria-label': 'Tic Tac Toe board' } });
   board.cells.forEach((c, i) => {
@@ -615,12 +623,12 @@ export function boardEl(board: BoardView, pickable: number[] | null, onPick?: (i
         class: `cell${c.owner ? ' owned-' + c.owner : ''}${inLine ? ' line' : ''}${board.pickedCell === i ? ' picked' : ''}${can ? ' can' : ''}`,
         attrs: {
           role: 'gridcell',
-          'aria-label': `Cell ${i + 1}, target ${c.target} seconds${c.owner ? ', owned by ' + c.owner : ''}`,
+          'aria-label': `Cell ${i + 1}, target ${cellTime(c.target)} seconds${c.owner ? ', owned by ' + c.owner : ''}`,
           ...(can ? { type: 'button' } : {}),
         },
       },
       h('span', { class: 'cell-owner', text: c.owner ?? '' }),
-      h('span', { class: 'cell-target', text: `${c.target}s` }),
+      h('span', { class: 'cell-target', text: `${cellTime(c.target)}s` }),
     );
     if (can && onPick) cell.addEventListener('click', () => onPick(i));
     grid.appendChild(cell);
@@ -636,7 +644,7 @@ function pickAttempt(root: HTMLElement, task: Task, board?: BoardView): AttemptH
     el.appendChild(
       boardEl(board, task.cells ?? [], (i) => {
         play('uiClick');
-        H.finish({ result: { cell: i }, headline: `Cell ${i + 1}`, sub: `Target ${board.cells[i].target}.00 s`, tier: null, perfect: false });
+        H.finish({ result: { cell: i }, headline: `Cell ${i + 1}`, sub: `Target ${fmtSec(board.cells[i].target)} s`, tier: null, perfect: false });
       }),
     );
   }

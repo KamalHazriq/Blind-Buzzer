@@ -1,11 +1,13 @@
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
-import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, targetFromCfg, cfgTarget, DIFFICULTY_OPTIONS, winnersOf } from './common';
+import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, pickTarget, MAX_SECONDS_FIELD, roundOptions, cfgRounds, DIFFICULTY_OPTIONS, winnersOf } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
 
 export interface BuildCfg {
   target: string;
   /** Seconds typed by the host when target is 'custom'. */
   custom?: string;
+  /** Longest random target in seconds. */
+  maxs?: string;
   segments: string;
   rounds: string;
   /** 'solo': everyone builds alone. '2' or '3': tag teams, teammates relay one segment each. */
@@ -43,7 +45,7 @@ function startRound(s: S) {
   s.revealRows = [];
   s.groupSegs = s.groups.map(() => []);
   s.groupMiss = s.groups.map(() => false);
-  s.targetMs = targetFromCfg(s, cfgTarget(s.cfg), 6, 15);
+  s.targetMs = pickTarget(s, s.cfg, 6, 15);
   s.phase = 'play';
 }
 
@@ -113,7 +115,8 @@ export const build: Mode<S, BuildCfg> = {
   fields: [
     { key: 'target', label: 'Difficulty', options: DIFFICULTY_OPTIONS },
     { key: 'segments', label: 'Segments', options: ['2', '3', '4', '5'].map((v) => ({ value: v, label: v })) },
-    { key: 'rounds', label: 'Rounds', options: ['1', '3', '5'].map((v) => ({ value: v, label: v })) },
+    MAX_SECONDS_FIELD,
+    { key: 'rounds', label: 'Rounds', options: roundOptions() },
     {
       key: 'play',
       label: 'Play as',
@@ -124,12 +127,12 @@ export const build: Mode<S, BuildCfg> = {
       ],
     },
   ],
-  defaultConfig: () => ({ target: 'easy', segments: '3', rounds: '1', play: 'solo' }),
+  defaultConfig: () => ({ target: 'easy', segments: '3', rounds: '1', play: 'solo', maxs: '15' }),
   init(ctx) {
     const s = baseState('build', ctx) as S;
     s.cfg = { ...ctx.cfg };
     s.segments = Math.max(2, Math.min(5, Number(ctx.cfg.segments) || 3));
-    s.totalRounds = Math.max(1, Math.min(5, Number(ctx.cfg.rounds) || 1));
+    s.totalRounds = cfgRounds(ctx.cfg.rounds, 1);
     s.results = {};
     s.totalErr = Object.fromEntries(s.players.map((p) => [p.id, 0]));
     // tag teams need at least two players; players are dealt round-robin in seat order

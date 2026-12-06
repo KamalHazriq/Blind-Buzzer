@@ -570,7 +570,7 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
 }
 
 /**
- * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a blinking lamp;
+ * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a steady lamp;
  * times appear for everyone at the reveal, so nobody gets a cue from another player's stop.
  */
 function liveClocksEl(s: LobbyState, me: string) {

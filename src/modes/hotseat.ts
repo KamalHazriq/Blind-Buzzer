@@ -3,12 +3,14 @@
  * early or late? The seat scores for accuracy, callers score for calling it right.
  */
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
-import { baseState, cfgTarget, DIFFICULTY_OPTIONS, evalStop, player, rankBy, recordErr, standing, stopRow, stopTask, targetFromCfg, winnersOf, type StopEval } from './common';
+import { baseState, DIFFICULTY_OPTIONS, pickTarget, MAX_SECONDS_FIELD, evalStop, player, rankBy, recordErr, standing, stopRow, stopTask, winnersOf, type StopEval } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
 
 export interface HotSeatCfg {
   target: string;
   custom?: string;
+  /** Longest random target in seconds. */
+  maxs?: string;
   laps: string;
 }
 
@@ -42,9 +44,10 @@ export const hotseat: Mode<S, HotSeatCfg> = {
   teams: false,
   fields: [
     { key: 'target', label: 'Difficulty', options: DIFFICULTY_OPTIONS },
+    MAX_SECONDS_FIELD,
     { key: 'laps', label: 'Turns each', options: ['1', '2', '3'].map((v) => ({ value: v, label: v })) },
   ],
-  defaultConfig: () => ({ target: 'medium', laps: '1' }),
+  defaultConfig: () => ({ target: 'medium', laps: '1', maxs: '10' }),
   init(ctx) {
     const s = baseState('hotseat', ctx) as S;
     s.cfg = { ...ctx.cfg };
@@ -53,7 +56,7 @@ export const hotseat: Mode<S, HotSeatCfg> = {
     s.seatResult = null;
     s.votes = {};
     s.revealRows = [];
-    s.targetMs = targetFromCfg(s, cfgTarget(s.cfg), 2, 9);
+    s.targetMs = pickTarget(s, s.cfg, 2, 9);
     return s;
   },
   tasks(s) {
@@ -119,7 +122,7 @@ export const hotseat: Mode<S, HotSeatCfg> = {
     s.votes = {};
     s.revealRows = [];
     s.revealNote = undefined;
-    s.targetMs = targetFromCfg(s, cfgTarget(s.cfg), 2, 9);
+    s.targetMs = pickTarget(s, s.cfg, 2, 9);
     s.phase = 'play';
   },
   summary(s): Summary {
