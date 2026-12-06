@@ -8,9 +8,9 @@ import { REJECT_TEXT, type LobbyPlayer, type LobbyState } from '../../net/protoc
 import { crownHolders, sortedPlayers, validateProfile, type Room } from '../../net/room';
 import { online } from '../../net/session';
 import { play } from '../../sfx';
-import { outcomeEl, revealSound, runAttempt, tierLegend, type AttemptHandle } from '../attempt';
+import { ledHex, outcomeEl, revealSound, runAttempt, tierLegend, type AttemptHandle } from '../attempt';
 import { fmtLed } from '../../core/score';
-import { announce, append, avatar, btn, clear, copyText, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
+import { announce, append, avatar, btn, clear, copyText, customTargetField, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
 import { bombEl, boardSummaryEl, modeCard, revealEl, standingsEl } from '../views';
 
 export const joinLink = (code: string) => `${new URL(import.meta.env.BASE_URL, location.origin).href}#/join?code=${code}`;
@@ -409,7 +409,8 @@ function settingsCard(room: Room, s: LobbyState, count: number) {
   const mode = getMode(s.settings.mode)!;
   const cfg = { ...mode.defaultConfig(), ...s.settings.cfg };
   if (!room.isHost) {
-    const lines = mode.fields.map((f) => `${f.label}: ${f.options.find((o) => o.value === cfg[f.key])?.label ?? cfg[f.key]}`);
+    const lines = mode.fields.map((f) =>
+      f.key === 'target' && cfg.target === 'custom' ? `Target: ${cfg.custom ?? '5.00'} s` : `${f.label}: ${f.options.find((o) => o.value === cfg[f.key])?.label ?? cfg[f.key]}`);
     return h('section', { class: 'card' }, h('h2', { text: 'Game' }),
       h('p', {}, h('b', { text: `${mode.icon} ${mode.title}` }), ` · ${mode.blurb}`),
       lines.length ? h('p', { class: 'muted', text: lines.join(' · ') }) : null,
@@ -417,7 +418,10 @@ function settingsCard(room: Room, s: LobbyState, count: number) {
       tierLegend(true));
   }
   const grid = h('div', { class: 'mode-grid compact' }, ...MODES.map((m) => modeCard(m, 'online', count, s.settings.teams && m.teams, m.id === mode.id, () => room.updateSettings({ mode: m.id }))));
-  const fields = mode.fields.map((f) => segmented(f.label, f.options, cfg[f.key] ?? f.options[0].value, (v) => room.updateSettings({ cfg: { [f.key]: v } })));
+  const fields = mode.fields.flatMap((f) => [
+    segmented(f.label, f.options, cfg[f.key] ?? f.options[0].value, (v) => room.updateSettings({ cfg: { [f.key]: v } })),
+    f.key === 'target' && cfg.target === 'custom' ? customTargetField(cfg.custom, (v) => room.updateSettings({ cfg: { custom: v } })) : null,
+  ]);
   const teams = mode.teams
     ? h('div', {},
         segmented('Teams', [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }], s.settings.teams ? 'on' : 'off', (v) => room.updateSettings({ teams: v === 'on' })),
@@ -506,7 +510,7 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
       return;
     }
     if (task) {
-      handle = runAttempt(stage, task, { board: sum.board, onStart: () => room.reportStart(task.id) });
+      handle = runAttempt(stage, task, { board: sum.board, playerColor: room.me()?.color, onStart: () => room.reportStart(task.id), waitForGo: task.syncGo ? (cb) => room.onGo(task.id, cb) : undefined });
       const t: Task = task;
       handle.done.then((o) => {
         room.submitResult(t.id, o.result);
@@ -576,7 +580,7 @@ function liveClocksEl(s: LobbyState, me: string) {
     }
     return h('div', { class: `mini-clock ${st}${pid === me ? ' me' : ''}`, style: { '--c': colorById(p.color).hex } },
       h('div', { class: 'mini-head' }, h('span', { class: 'mini-dot' }), h('b', { text: pid === me ? `${p.name} (you)` : p.name })),
-      h('div', { class: 'clock led mini' }, h('span', { class: 'led-lamp' }), h('span', { class: 'led-ghost', text: '88:88:88' }), h('span', { class: 'led-digits', text })),
+      h('div', { class: 'clock led mini', style: { '--led': ledHex(p.color) } }, h('span', { class: 'led-lamp' }), h('span', { class: 'led-ghost', text: '88:88:88' }), h('span', { class: 'led-digits', text })),
       h('small', { class: 'mini-note', text: note }));
   });
   return h('section', { class: 'live-clocks', attrs: { 'aria-label': 'Live clocks' } }, ...panels);
@@ -635,7 +639,14 @@ export function renderResults(root: HTMLElement, code: string): () => void {
       sum ? standingsEl(sum, { crowns: crownHolders(s), me: room.playerId }) : null,
       sessionBoard(s),
       h('div', { class: 'sticky-cta' },
-        room.isHost ? primary(btn('Play again', () => room.playAgain(), 'btn btn-primary btn-wide')) : h('p', { class: 'muted center', text: 'Waiting for the host to start another round…' }),
+        room.isHost
+          ? primary(btn(s.settings.teams ? 'Rematch (same teams)' : 'Rematch', () => {
+              const r = room.rematch();
+              if (r.ok) play('startCountdown');
+              else toast(`Back in the lobby: ${r.reason ?? 'could not start'}`, 'error');
+            }, 'btn btn-primary btn-wide'))
+          : h('p', { class: 'muted center', text: 'Waiting for the host to start a rematch…' }),
+        room.isHost ? btn('Back to lobby (change mode or teams)', () => room.playAgain(), 'btn btn-wide') : null,
         btn('Leave room', () => { online.close(); navigate('#/'); }, 'btn btn-ghost btn-wide'))));
     if (!played && sum) {
       played = true;

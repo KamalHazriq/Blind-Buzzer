@@ -45,6 +45,8 @@ export interface Task {
   allowNumpad?: boolean;
   /** Reaction: wait between getting set and GO. */
   delayMs?: number;
+  /** Reaction online: GO comes from the host for everyone at once. */
+  syncGo?: boolean;
 }
 
 export interface TaskResult {

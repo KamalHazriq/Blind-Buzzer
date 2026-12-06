@@ -4,7 +4,8 @@
  * - The draw loop only paints digits; it never affects measurement.
  * - Start and stop are timestamps, so tab throttling cannot cause drift.
  */
-import { DEFAULTS } from '../config';
+import { colorById, DEFAULTS } from '../config';
+import { getSettings } from '../core/storage';
 import { fmtLed, fmtSec, fmtSigned, revealTier, scoreAttempt, TIERS, type RevealTier } from '../core/score';
 import type { BoardView, Task, TaskResult } from '../modes/types';
 import { FALSE_START_MS, REACT_MAX_MS, reactTier } from '../modes/reaction';
@@ -12,8 +13,21 @@ import { DIFFICULTY_HINT, type Difficulty } from '../modes/common';
 import { play, startLoop, stopLoop } from '../sfx';
 import { announce, btn, h, reducedMotion } from './dom';
 
+const LED_FIXED = { red: '#ff2b2b', green: '#5dff7a', amber: '#ffb547', blue: '#4fc3ff' } as const;
+
+/** Timer colour from settings: a fixed colour, or the given player's colour. */
+export function ledHex(playerColor?: string): string {
+  const c = getSettings().ledColor;
+  if (c !== 'player') return LED_FIXED[c] ?? LED_FIXED.red;
+  return playerColor ? colorById(playerColor).hex : LED_FIXED.red;
+}
+
 export interface AttemptOptions {
+  /** Colour id of the player taking this attempt (used when the timer colour is "player"). */
+  playerColor?: string;
   board?: BoardView;
+  /** Reaction race: GO comes from outside (the host) instead of a local timer. Returns an unsubscribe. */
+  waitForGo?: (cb: () => void) => () => void;
   /** Called when the player starts their timer (online: tells the room you are running). */
   onStart?: () => void;
 }
@@ -43,19 +57,19 @@ const isTrigger = (e: KeyboardEvent) => (e.code === 'Space' || e.key === ' ' || 
  * Rectangular LED panel. Unlit "88:88:88" segments sit behind the lit digits.
  * The clock is blind from the start: once running the lit digits go dark and only the status lamp blinks.
  */
-export function ledPanel(text = fmtLed(0), extra = '') {
+export function ledPanel(text = fmtLed(0), extra = '', color?: string) {
   const digits = h('span', { class: 'led-digits', text, attrs: { 'aria-hidden': 'true' } });
-  const face = h('div', { class: `clock led ${extra}`.trim() },
+  const face = h('div', { class: `clock led ${extra}`.trim(), style: color ? { '--led': color } : {} },
     h('span', { class: 'led-lamp', attrs: { 'aria-hidden': 'true' } }),
     h('span', { class: 'led-ghost', text: '88:88:88', attrs: { 'aria-hidden': 'true' } }),
     digits);
   return { face, digits };
 }
-const clockFace = () => ledPanel();
+const clockFace = (color?: string) => ledPanel(undefined, '', color);
 
 /** Card for setup and lobby: the difficulty in words and how close each grade needs to be. */
 export function scoringCard(difficulty?: string) {
-  const hint = difficulty && difficulty in DIFFICULTY_HINT ? DIFFICULTY_HINT[difficulty as Difficulty] : null;
+  const hint = difficulty && difficulty in DIFFICULTY_HINT ? DIFFICULTY_HINT[difficulty as Difficulty | 'custom'] : null;
   return h('section', { class: 'card' }, h('h2', { text: 'Scoring' }),
     hint ? h('p', { class: 'muted small', text: `Targets: ${hint}` }) : null,
     tierLegend(),
@@ -85,13 +99,13 @@ export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions):
     case 'guess':
       return stopLike(root, task, opts, true);
     case 'build':
-      return buildAttempt(root, task, opts.onStart);
+      return buildAttempt(root, task, opts.onStart, ledHex(opts.playerColor));
     case 'hold':
       return holdAttempt(root, task, opts.onStart);
     case 'pick':
       return pickAttempt(root, task, opts.board);
     case 'react':
-      return reactAttempt(root, task, opts.onStart);
+      return reactAttempt(root, task, opts);
     default:
       return stopLike(root, task, opts, false);
   }
@@ -139,7 +153,7 @@ export function outcomeForStop(targetMs: number | undefined, elapsedMs: number, 
 // ------------------------------------------------------------------ stop / guess
 
 function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: boolean): AttemptHandle {
-  const { face, digits } = clockFace();
+  const { face, digits } = clockFace(ledHex(opts.playerColor));
   const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: 'Press START when you are ready' });
   const bz = buzzer('START');
   const label = h('p', { class: 'target-label', text: task.label });
@@ -274,8 +288,10 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
 
 // ------------------------------------------------------------------ reaction
 
-function reactAttempt(root: HTMLElement, task: Task, onStart?: () => void): AttemptHandle {
-  const { face, digits } = ledPanel();
+function reactAttempt(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHandle {
+  const { onStart, waitForGo } = opts;
+  let unGo: (() => void) | null = null;
+  const { face, digits } = ledPanel(undefined, '', ledHex(opts.playerColor));
   const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: 'Press once to get set' });
   const bz = buzzer('SET');
   bz.classList.add('hold');
@@ -286,6 +302,7 @@ function reactAttempt(root: HTMLElement, task: Task, onStart?: () => void): Atte
   const timers: ReturnType<typeof setTimeout>[] = [];
   const cleanup = () => {
     timers.forEach(clearTimeout);
+    unGo?.();
     document.removeEventListener('keydown', onKey, true);
   };
   const H = makeHandle(el, cleanup);
@@ -326,9 +343,14 @@ function reactAttempt(root: HTMLElement, task: Task, onStart?: () => void): Atte
       bz.classList.add('live-run');
       setBuzzerLabel(bz, 'WAIT');
       face.classList.add('running');
-      status.textContent = 'Wait for GO…';
       play('uiClick');
-      timers.push(setTimeout(go, task.delayMs ?? 2500));
+      if (waitForGo) {
+        status.textContent = 'Set. GO comes for everyone at once…';
+        unGo = waitForGo(go);
+      } else {
+        status.textContent = 'Wait for GO…';
+        timers.push(setTimeout(go, task.delayMs ?? 2500));
+      }
     } else if (state === 'waiting') {
       play('error');
       finish(FALSE_START_MS, true, 'FALSE START');
@@ -356,11 +378,11 @@ function reactAttempt(root: HTMLElement, task: Task, onStart?: () => void): Atte
 
 // ------------------------------------------------------------------ build
 
-function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void): AttemptHandle {
+function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color?: string): AttemptHandle {
   const n = task.segments ?? 3;
   const pips = h('div', { class: 'pips', attrs: { 'aria-hidden': 'true' } }, ...Array.from({ length: n }, () => h('span', { class: 'pip' })));
   const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: `Segment 1 of ${n}: tap START` });
-  const { face } = clockFace();
+  const { face } = clockFace(color);
   face.classList.add('hidden');
   const bz = buzzer('START');
   const el = h('section', { class: 'attempt' }, h('p', { class: 'target-label', text: task.label }), face, pips, status, bz);

@@ -1,9 +1,11 @@
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
-import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, targetFromCfg, DIFFICULTY_OPTIONS, winnersOf } from './common';
+import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, targetFromCfg, cfgTarget, DIFFICULTY_OPTIONS, winnersOf } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
 
 export interface BuildCfg {
   target: string;
+  /** Seconds typed by the host when target is 'custom'. */
+  custom?: string;
   segments: string;
   rounds: string;
   /** 'solo': everyone builds alone. '2' or '3': tag teams, teammates relay one segment each. */
@@ -41,7 +43,7 @@ function startRound(s: S) {
   s.revealRows = [];
   s.groupSegs = s.groups.map(() => []);
   s.groupMiss = s.groups.map(() => false);
-  s.targetMs = targetFromCfg(s, s.cfg.target, 6, 15);
+  s.targetMs = targetFromCfg(s, cfgTarget(s.cfg), 6, 15);
   s.phase = 'play';
 }
 

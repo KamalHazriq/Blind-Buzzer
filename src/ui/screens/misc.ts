@@ -1,12 +1,12 @@
 import { APP_NAME } from '../../config';
 import { fmtSec, fmtSigned } from '../../core/score';
-import { getSettings, saveSettings, storage, type Settings } from '../../core/storage';
+import { getLastColor, getSettings, saveSettings, storage, type Settings } from '../../core/storage';
 import { closenessRow, currentStreak, dailyTargetMs, getDaily, msToNextUtcMidnight, recordDaily, shareText, todayRec, utcKey } from '../../game/daily';
 import { ACHIEVEMENTS, getStats, getUnlocked, recordAttempt } from '../../game/progress';
 import { MODES } from '../../modes';
 import { stopTask } from '../../modes/common';
 import { play, SOUND_TESTS, type SfxCategory } from '../../sfx';
-import { outcomeEl, revealSound, runAttempt, type AttemptHandle } from '../attempt';
+import { ledHex, ledPanel, outcomeEl, revealSound, runAttempt, type AttemptHandle } from '../attempt';
 import { applyMotion } from '../motion';
 import { btn, clear, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
 
@@ -37,7 +37,7 @@ export function renderDaily(root: HTMLElement): () => void {
         clear(root);
         const stage = h('div', { class: 'stage' });
         root.appendChild(h('main', { class: 'screen play' }, h('header', { class: 'bar' }, h('div', { class: 'bar-title' }, h('b', { text: 'Daily Challenge' }), h('small', { text: key }))), stage));
-        handle = runAttempt(stage, stopTask('daily', 'me', target, `Daily: stop at ${fmtSec(target / 1000)}`), {});
+        handle = runAttempt(stage, stopTask('daily', 'me', target, `Daily: stop at ${fmtSec(target / 1000)}`), { playerColor: getLastColor() || undefined });
         handle.done.then((o) => {
           const el = o.result.elapsedMs ?? target * 2;
           recordDaily(el, key);
@@ -145,9 +145,19 @@ export function renderSettings(root: HTMLElement) {
         segmented('Sound', [{ value: 'on', label: 'On' }, { value: 'off', label: 'Muted' }], s.muted ? 'off' : 'on', (x) => set({ muted: x === 'off' })),
         h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Volume' }), vol),
         cat('ui', 'Menu sounds', 'catUi'), cat('game', 'Gameplay sounds', 'catGame'), cat('crowd', 'Crowd', 'catCrowd'),
+        h('div', { class: 'row' },
+          segmented('Sound pack', [{ value: 'arcade', label: 'Arcade' }, { value: 'retro', label: 'Retro 8-bit' }, { value: 'soft', label: 'Soft' }], s.soundPack, (v) => {
+            set({ soundPack: v as Settings['soundPack'] });
+            ['go', 'buzzPress', 'revealGreat'].forEach((e, i) => setTimeout(() => play(e as 'go'), i * 350));
+          })),
         'vibrate' in navigator ? onoff('Vibration', s.vibration, 'vibration') : null),
+      h('section', { class: 'card' }, h('h2', { text: 'Look' }),
+        segmented('Timer colour', [
+          { value: 'player', label: 'My player colour' }, { value: 'red', label: 'Red' }, { value: 'green', label: 'Green' },
+          { value: 'amber', label: 'Amber' }, { value: 'blue', label: 'Blue' },
+        ], s.ledColor, (v) => set({ ledColor: v as Settings['ledColor'] })),
+        h('div', { class: 'led-preview' }, ledPanel(undefined, '', ledHex(getLastColor() || undefined)).face)),
       h('section', { class: 'card' }, h('h2', { text: 'Gameplay' }),
-        h('p', { class: 'muted small', text: 'How long the digits stay visible before they hide.' }),
         segmented('Reduced motion', [{ value: 'auto', label: 'System' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], s.reducedMotion, (v) => set({ reducedMotion: v as Settings['reducedMotion'] }))),
       h('section', { class: 'card' }, h('h2', { text: 'Data' }),
         btn('Reset all data', () => {

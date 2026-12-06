@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fits, getMode, MODES } from '../src/modes';
 import { allowedMs } from '../src/modes/survival';
 import { checkBoard } from '../src/modes/tictactoe';
-import { baseState, duelPairs, targetFromCfg } from '../src/modes/common';
+import { baseState, cfgTarget, duelPairs, parseCustomTarget, targetFromCfg } from '../src/modes/common';
 import type { Mode, PlayerRef, Task, TaskResult } from '../src/modes/types';
 
 const P = (n: number, teams?: ('A' | 'B')[]): PlayerRef[] =>
@@ -246,5 +246,16 @@ describe('modes', () => {
     expect(s.groupSegs[0].length).toBe(3);
     expect(sum.winners.sort()).toEqual(['p0', 'p3']);
     expect(sum.standings.find((r) => r.pid === 'p3')!.sub).toBe('Team Volt');
+  });
+
+  it('custom target is clamped and rounded', () => {
+    expect(parseCustomTarget('7.77')).toBe(7.77);
+    expect(parseCustomTarget('7,771')).toBe(7.77);
+    expect(parseCustomTarget('0.1')).toBe(0.5);
+    expect(parseCustomTarget('999')).toBe(60);
+    expect(parseCustomTarget('abc')).toBe(null);
+    expect(cfgTarget({ target: 'custom', custom: '7.77' })).toBe('7.77');
+    expect(cfgTarget({ target: 'custom' })).toBe('5');
+    expect(cfgTarget({ target: 'hard' })).toBe('hard');
   });
 });

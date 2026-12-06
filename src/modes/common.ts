@@ -42,9 +42,27 @@ export const DIFFICULTY_OPTIONS = [
   { value: 'easy', label: 'Easy' },
   { value: 'medium', label: 'Medium' },
   { value: 'hard', label: 'Hard' },
+  { value: 'custom', label: 'Custom' },
 ];
 
-export const DIFFICULTY_HINT: Record<Difficulty, string> = {
+export const CUSTOM_MIN_S = 0.5;
+export const CUSTOM_MAX_S = 60;
+
+/** A typed target like "7.77", clamped to 0.5 to 60 s and rounded to hundredths. Empty or junk gives null. */
+export function parseCustomTarget(raw: string | undefined): number | null {
+  const n = Number(String(raw ?? '').replace(',', '.'));
+  if (!raw || !Number.isFinite(n) || n <= 0) return null;
+  return Math.round(Math.max(CUSTOM_MIN_S, Math.min(CUSTOM_MAX_S, n)) * 100) / 100;
+}
+
+/** The target setting to use: the typed time when "Custom" is picked, else the difficulty. */
+export function cfgTarget(cfg: { target?: string; custom?: string }): string {
+  if (cfg.target !== 'custom') return cfg.target ?? 'easy';
+  return String(parseCustomTarget(cfg.custom) ?? 5);
+}
+
+export const DIFFICULTY_HINT: Record<Difficulty | 'custom', string> = {
+  custom: 'the exact time the host typed',
   easy: 'Whole seconds, like 3.00',
   medium: 'Tenths, like 4.60',
   hard: 'Hundredths, like 5.89',
