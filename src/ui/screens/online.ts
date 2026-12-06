@@ -5,13 +5,14 @@ import { recordAttempt, recordGame } from '../../game/progress';
 import { fits, getMode, MODES } from '../../modes';
 import type { Summary, Task, TeamId } from '../../modes/types';
 import { REJECT_TEXT, type LobbyPlayer, type LobbyState } from '../../net/protocol';
-import { crownHolders, sortedPlayers, validateProfile, type Room } from '../../net/room';
+import { crownHolders, playingPlayers, sortedPlayers, validateProfile, type Room } from '../../net/room';
 import { online } from '../../net/session';
 import { play } from '../../sfx';
+import { qrSvg } from '../qr';
 import { ledHex, outcomeEl, revealSound, runAttempt, tierLegend, type AttemptHandle } from '../attempt';
 import { fmtLed } from '../../core/score';
 import { announce, append, avatar, btn, clear, copyText, customTargetField, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
-import { bombEl, boardSummaryEl, modeCard, revealEl, standingsEl } from '../views';
+import { bombEl, boardSummaryEl, confetti, modeCard, podiumEl, revealEl, shareResultImage, standingsEl } from '../views';
 
 export const joinLink = (code: string) => `${new URL(import.meta.env.BASE_URL, location.origin).href}#/join?code=${code}`;
 const inviteText = (code: string) => `Join my ${APP_NAME} room! Code: ${code}\n${joinLink(code)}`;
@@ -167,19 +168,24 @@ export function renderJoin(root: HTMLElement, rawCode: string): () => void {
       colorVal = c;
       draw();
     });
-    const joinB = btn('Join', () => {
+    const doJoin = (watch: boolean) => {
       setLastName(nameVal.trim());
       setLastColor(colorVal);
-      room!.requestJoin(nameVal, colorVal);
-    }, 'btn btn-primary btn-wide', 'uiClick', { disabled: !!(v2.name || v2.color || v2.room) });
+      room!.requestJoin(nameVal, colorVal, watch);
+    };
+    const inGame = s.status !== 'lobby';
+    const joinB = btn(inGame ? 'Join (watch now, play next game)' : 'Join', () => doJoin(false), 'btn btn-primary btn-wide', 'uiClick', { disabled: !!(v2.name || v2.color || v2.room) });
+    const watchB = btn('Just watch (TV / big screen)', () => doJoin(true), 'btn btn-wide', 'uiClick', { disabled: !!(v2.name || v2.color || v2.room) });
     append(body, [
-      h('p', { class: 'muted', text: `${Object.keys(s.players).length} of ${DEFAULTS.maxPlayersOnline} players · host ${s.players[s.hostId]?.name ?? '?'}` }),
+      h('p', { class: 'muted', text: `${Object.keys(s.players).length} in the room · host ${s.players[s.hostId]?.name ?? '?'}` }),
+      inGame ? h('p', { class: 'join-note', text: 'A game is on right now. Join to watch it live, you will be dealt in next game.' }) : null,
       v2.room ? h('p', { class: 'warn', attrs: { role: 'alert' }, text: REJECT_TEXT[v2.room] }) : null,
       room.joinError ? h('p', { class: 'warn', attrs: { role: 'alert' }, text: room.joinError }) : null,
       h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Name' }), name),
       nameErr,
       h('div', { class: 'field' }, h('span', { class: 'field-label', text: 'Color' }), swatches),
       joinB,
+      watchB,
     ]);
   };
 
@@ -259,18 +265,20 @@ function playerCard(p: LobbyPlayer, s: LobbyState, room: Room, crowns: string[])
       h('small', { text: `${c.name}${isHostP ? ' · host' : ''}${p.id === room.playerId ? ' · you' : ''}` })),
     h('span', { class: `dot ${p.connected ? 'ok' : 'bad'}`, attrs: { 'aria-label': connText, title: connText } }),
     h('span', { class: 'sr-only', text: connText }),
-    s.settings.teams && p.team
+    s.settings.teams && p.team && !p.watch
       ? amHost
         ? btn(`${TEAM_INFO[p.team].mark} ${TEAM_INFO[p.team].name}`, () => room.setTeam(p.id, p.team === 'A' ? 'B' : 'A'), `btn small team-btn team-${p.team}`, 'uiToggle', { 'aria-label': `Move ${p.name} to the other team` })
         : h('span', { class: `team-tag team-${p.team}`, text: `${TEAM_INFO[p.team].mark} ${TEAM_INFO[p.team].name}` })
       : null,
-    h('span', { class: `ready ${isHostP || p.ready ? 'yes' : 'no'}`, text: isHostP ? '★ Host' : p.ready ? '✓ Ready' : '… Not ready' }),
+    p.watch
+      ? h('span', { class: 'ready watch', text: isHostP ? '★ Host · 👀 Watching' : '👀 Watching' })
+      : h('span', { class: `ready ${isHostP || p.ready ? 'yes' : 'no'}`, text: isHostP ? '★ Host' : p.ready ? '✓ Ready' : '… Not ready' }),
   );
 }
 
 /** Pick a side. Everyone can join a team themselves; the host can also move anyone by tapping them. */
 function teamsCard(s: LobbyState, room: Room) {
-  const ps = sortedPlayers(s).filter((p) => p.connected);
+  const ps = playingPlayers(s);
   const me = room.me();
   const col = (t: TeamId) => {
     const info = TEAM_INFO[t];
@@ -282,7 +290,9 @@ function teamsCard(s: LobbyState, room: Room) {
           ? btn(p.name, () => room.setTeam(p.id, t === 'A' ? 'B' : 'A'), 'team-chip', 'uiToggle', { 'aria-label': `Move ${p.name} to the other team`, title: 'Tap to move' })
           : h('span', { class: `team-chip${p.id === room.playerId ? ' me' : ''}`, text: p.id === room.playerId ? `${p.name} (you)` : p.name }))),
         members.length ? null : h('li', { class: 'muted small', text: 'Nobody yet' })),
-      me?.team === t
+      me?.watch
+        ? null
+        : me?.team === t
         ? h('p', { class: 'muted small center', text: 'You are here' })
         : btn(`Join ${info.name}`, () => room.chooseTeam(t), 'btn small btn-wide', 'uiToggle'));
   };
@@ -314,11 +324,19 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
       h('div', { class: 'col' }, settingsBox, sessionBox)),
     footer));
 
-  const shareRow = (c: string) => h('section', { class: 'card share' },
-    h('button', { class: 'big-code', attrs: { type: 'button', 'aria-label': `Room code ${c.split('').join(' ')}. Tap to copy.` }, text: c, on: { click: () => { play('copySuccess'); copyText(c, 'Code copied'); } } }),
-    h('div', { class: 'row' },
-      btn('Copy link', () => copyText(joinLink(c), 'Link copied'), 'btn small', null),
-      btn('Copy invite', () => ('share' in navigator ? shareOrCopy(inviteText(c), APP_NAME) : copyText(inviteText(c), 'Invite copied')), 'btn small', null)));
+  const shareRow = (c: string) => {
+    const qr = h('div', { class: 'qr-box' }, qrSvg(joinLink(c), `QR code to join room ${c}`), h('small', { class: 'muted', text: 'Scan to join' }));
+    return h('section', { class: 'card share' },
+      h('div', { class: 'share-grid' },
+        h('div', { class: 'share-code' },
+          h('p', { class: 'eyebrow', text: 'Room code' }),
+          h('button', { class: 'big-code', attrs: { type: 'button', 'aria-label': `Room code ${c.split('').join(' ')}. Tap to copy.` }, text: c, on: { click: () => { play('copySuccess'); copyText(c, 'Code copied'); } } }),
+          h('p', { class: 'muted small', text: 'Friends open the site, tap Online and type the code, or scan the QR, or open the invite link.' }),
+          h('div', { class: 'row' },
+            btn('🔗 Copy invite link', () => copyText(joinLink(c), 'Link copied'), 'btn small', null),
+            btn('📤 Share invite', () => ('share' in navigator ? shareOrCopy(inviteText(c), APP_NAME) : copyText(inviteText(c), 'Invite copied')), 'btn small', null))),
+        qr));
+  };
 
   const draw = () => {
     if (redirectByStatus(room, 'lobby')) return;
@@ -338,7 +356,7 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
     const seen = new Set<string>();
     ps.forEach((p, i) => {
       seen.add(p.id);
-      const key = JSON.stringify([p.name, p.color, p.ready, p.connected, p.team, s.hostId === p.id, crowns.includes(p.id), room.isHost, s.settings.teams]);
+      const key = JSON.stringify([p.name, p.color, p.ready, p.connected, p.team, p.watch, s.hostId === p.id, crowns.includes(p.id), room.isHost, s.settings.teams]);
       let entry = cards.get(p.id);
       if (!entry || entry.key !== key) {
         const el = playerCard(p, s, room, crowns);
@@ -352,7 +370,7 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
 
     // my profile (not rebuilt while typing)
     const me = room.me();
-    const pKey = JSON.stringify([me?.name, me?.color, Object.values(s.players).map((p) => p.color).sort()]);
+    const pKey = JSON.stringify([me?.name, me?.watch, me?.color, Object.values(s.players).map((p) => p.color).sort()]);
     if (me && pKey !== lastProfileKey && !(document.activeElement as HTMLElement)?.classList?.contains('profile-name')) {
       lastProfileKey = pKey;
       clear(profileBox);
@@ -370,14 +388,15 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
       });
       profileBox.appendChild(h('section', { class: 'card' }, h('h2', { text: 'You' }),
         h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Name' }), name),
-        h('div', { class: 'field' }, h('span', { class: 'field-label', text: 'Color' }), colorPicker(me.color, taken, (c) => { setLastColor(c); room.setColor(c); }))));
+        h('div', { class: 'field' }, h('span', { class: 'field-label', text: 'Color' }), colorPicker(me.color, taken, (c) => { setLastColor(c); room.setColor(c); })),
+        segmented('Next game', [{ value: 'play', label: '🎮 Play' }, { value: 'watch', label: '👀 Just watch' }], me.watch ? 'watch' : 'play', (v) => room.setWatch(v === 'watch'))));
     }
 
     clear(teamsBox);
     if (s.settings.teams) teamsBox.appendChild(teamsCard(s, room));
 
     // settings (host edits, others see)
-    const count = Object.values(s.players).filter((p) => p.connected).length;
+    const count = playingPlayers(s).length;
     const sKey = JSON.stringify([s.settings, count, room.isHost, Object.values(s.players).map((p) => [p.id, p.name])]);
     if (sKey !== lastSettingsKey) {
       lastSettingsKey = sKey;
@@ -395,6 +414,10 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
         primary(btn('Start game', () => { if (room.start()) play('startCountdown'); }, 'btn btn-primary btn-wide', 'uiClick', { disabled: !cs.ok }))]);
     } else {
       const ready = !!me?.ready;
+      if (me?.watch) {
+        footer.append(h('p', { class: 'muted center', text: '👀 You are watching. Switch “Next game” to Play to join in.' }));
+        return;
+      }
       footer.append(primary(btn(ready ? '✓ Ready (tap to undo)' : "I'm ready", () => { room.setReady(!ready); play(ready ? 'readyOff' : 'readyOn'); }, `btn btn-wide ${ready ? '' : 'btn-primary'}`, null, { 'aria-pressed': ready ? 'true' : 'false' })),
         h('p', { class: 'muted small center', text: 'The host picks the mode and starts.' }));
     }
@@ -472,9 +495,12 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
     if (!g) return;
     const sum = g.summary;
     clear(head);
+    const watching = !sum.standings.some((r) => r.pid === room.playerId);
     head.appendChild(h('header', { class: 'bar' },
-      btn('✕', () => { if (confirm('Leave the room? You cannot rejoin this game.')) { online.close(); navigate('#/'); } }, 'btn btn-ghost', 'uiClick', { 'aria-label': 'Leave room' }),
-      h('div', { class: 'bar-title' }, h('b', { text: sum.title }), h('small', { text: `${sum.roundLabel}${sum.info ? ' · ' + sum.info : ''}` }))));
+      btn('✕', () => { if (confirm('Leave the room?')) { online.close(); navigate('#/'); } }, 'btn btn-ghost', 'uiClick', { 'aria-label': 'Leave room' }),
+      h('div', { class: 'bar-title' }, h('b', { text: sum.title }), h('small', { text: `${sum.roundLabel}${sum.info ? ' · ' + sum.info : ''}` })),
+      tvToggle()));
+    if (watching) head.appendChild(h('p', { class: 'watch-banner', text: '👀 Watching live. You will be dealt in next game (unless set to Just watch).' }));
     clear(side);
     side.appendChild(standingsEl(sum, { crowns: crownHolders(s), me: room.playerId }));
 
@@ -586,6 +612,18 @@ function liveClocksEl(s: LobbyState, me: string) {
   return h('section', { class: 'live-clocks', attrs: { 'aria-label': 'Live clocks' } }, ...panels);
 }
 
+/** Big-screen layout for a TV or laptop that everyone looks at. Remembered for this tab. */
+export function tvToggle() {
+  const on = () => document.documentElement.classList.contains('tv');
+  const b = btn(on() ? '📺 Exit big screen' : '📺 Big screen', () => {
+    const next = !on();
+    document.documentElement.classList.toggle('tv', next);
+    sessionStorage.setItem('tv', next ? '1' : '');
+    b.textContent = next ? '📺 Exit big screen' : '📺 Big screen';
+  }, 'btn small btn-ghost tv-btn', 'uiToggle');
+  return b;
+}
+
 function waitingEl(s: LobbyState, tasks: Task[]) {
   const names = tasks.map((t) => s.players[t.pid]?.name ?? '?');
   return h('p', { class: 'waiting muted center', attrs: { 'aria-live': 'polite' }, text: names.length ? `Waiting for ${[...new Set(names)].join(', ')}…` : 'Waiting…' });
@@ -634,9 +672,12 @@ export function renderResults(root: HTMLElement, code: string): () => void {
     const headline = sum?.headline ?? (sum?.winnerTeam ? `${TEAM_INFO[sum.winnerTeam].name} wins!` : winners.length === 1 ? `${winners[0]} wins!` : winners.length ? `Tie: ${winners.join(' & ')}` : 'Game over');
     root.appendChild(h('main', { class: 'screen results wide' },
       connBanner(room),
+      h('div', { class: 'row results-tools' }, tvToggle()),
       h('section', { class: 'final' }, h('p', { class: 'final-kicker', text: sum?.title ?? 'Results' }), h('h2', { class: 'final-head', text: headline })),
       sum ? boardSummaryEl(sum) : null,
+      sum ? podiumEl(sum) : null,
       sum ? standingsEl(sum, { crowns: crownHolders(s), me: room.playerId }) : null,
+      sum ? h('div', { class: 'row center-row' }, btn('📤 Share result image', () => shareResultImage(sum, headline, APP_NAME), 'btn small')) : null,
       sessionBoard(s),
       h('div', { class: 'sticky-cta' },
         room.isHost
@@ -651,6 +692,7 @@ export function renderResults(root: HTMLElement, code: string): () => void {
     if (!played && sum) {
       played = true;
       announce(headline);
+      confetti();
       if (sum.winners.includes(room.playerId)) {
         play('gameWinFanfare');
         play('crowdCheer');

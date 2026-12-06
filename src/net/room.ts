@@ -56,6 +56,9 @@ export function sortedPlayers(state: LobbyState): LobbyPlayer[] {
 }
 
 /** Can this name/color be used by `self` in this room? Used by the join form and by the host. */
+/** Connected players who are not set to watch. */
+export const playingPlayers = (s: LobbyState) => sortedPlayers(s).filter((p) => p.connected && !p.watch);
+
 export function validateProfile(
   state: LobbyState,
   selfId: string,
@@ -67,10 +70,12 @@ export function validateProfile(
   const others = Object.values(state.players).filter((p) => p.id !== selfId);
   if (!n) out.name = 'name-invalid';
   else if (others.some((p) => p.name.toLowerCase() === n.toLowerCase())) out.name = 'name-taken';
-  if (!COLORS.some((c) => c.id === color) || others.some((p) => p.color === color)) out.color = 'color-taken';
+  // colours are unique while any are free; a full rainbow (9+ people) may share
+  const allTaken = COLORS.every((c) => others.some((p) => p.color === c.id));
+  if (!COLORS.some((c) => c.id === color) || (!allTaken && others.some((p) => p.color === color))) out.color = 'color-taken';
   if (!state.players[selfId]) {
-    if (state.status !== 'lobby') out.room = 'started';
-    else if (Object.keys(state.players).length >= DEFAULTS.maxPlayersOnline) out.room = 'full';
+    // joining mid game is fine: you watch until the next game
+    if (Object.keys(state.players).length >= DEFAULTS.maxRoom) out.room = 'full';
   }
   return out;
 }
@@ -83,7 +88,7 @@ export function mergePlayers(old: Record<string, LobbyPlayer> | undefined, next:
     const o = old[id];
     const same =
       o && o.name === p.name && o.color === p.color && o.ready === p.ready && o.peer === p.peer &&
-      o.joinedAt === p.joinedAt && o.connected === p.connected && o.team === p.team;
+      o.joinedAt === p.joinedAt && o.connected === p.connected && o.team === p.team && o.watch === p.watch;
     out[id] = same ? o : p;
   }
   return out;
@@ -122,6 +127,7 @@ export class Room {
   private revealKey: string | null = null;
   private revealTimer: ReturnType<typeof setTimeout> | null = null;
   private live: Record<string, LiveClock> = {};
+  private wantWatch = false;
   /** Reaction race: task ids the host has said GO for, and attempts waiting for it. */
   private goSeen = new Set<string>();
   private goWaiters = new Map<string, () => void>();
@@ -253,8 +259,9 @@ export class Room {
     const s = this.state;
     if (!s || !this.isHost) return { ok: false, reason: 'Only the host can start' };
     if (s.status !== 'lobby') return { ok: false, reason: 'Game in progress' };
-    const ps = sortedPlayers(s).filter((p) => p.connected);
-    if (ps.length < 2) return { ok: false, reason: 'Needs at least 2 players' };
+    const ps = playingPlayers(s);
+    if (ps.length < 2) return { ok: false, reason: 'Needs at least 2 players (watchers do not count)' };
+    if (ps.length > DEFAULTS.maxPlayersOnline) return { ok: false, reason: `Max ${DEFAULTS.maxPlayersOnline} players, set the rest to watch` };
     const mode = getMode(s.settings.mode)!;
     const f = fits(mode, 'online', ps.length, s.settings.teams);
     if (!f.ok) return { ok: false, reason: `${mode.title} ${f.reason}` };
@@ -270,7 +277,9 @@ export class Room {
 
   // ---------------------------------------------------------------- client intents
 
-  requestJoin(name: string, color: string) {
+  /** Join the room. With watch, you sit out and spectate (handy for a TV or big screen). */
+  requestJoin(name: string, color: string, watch = false) {
+    this.wantWatch = watch;
     this.profile = { name: cleanName(name), color };
     this.joinStatus = 'joining';
     this.joinError = null;
@@ -390,6 +399,12 @@ export class Room {
     this.commit();
   }
 
+  /** Any player: sit out and watch (spectate) the next games, or play again. */
+  setWatch(watch: boolean) {
+    if (this.isHost) return this.hostApply({ t: 'setWatch', watch }, this.playerId, null);
+    this.send({ t: 'setWatch', watch });
+  }
+
   /** Any player: join a team (lobby, teams on). Uneven splits like 1v4 are fine. */
   chooseTeam(team: TeamId) {
     if (this.isHost) return this.hostApply({ t: 'setTeam', team }, this.playerId, null);
@@ -426,7 +441,7 @@ export class Room {
     const s = this.state;
     if (!s || !this.canStart().ok) return false;
     const mode = getMode(s.settings.mode)!;
-    const ps = sortedPlayers(s).filter((p) => p.connected);
+    const ps = playingPlayers(s);
     const refs: PlayerRef[] = ps.map((p) => ({ id: p.id, name: p.name, color: p.color, ...(s.settings.teams && p.team ? { team: p.team } : {}) }));
     this.mode = mode;
     this.gs = mode.init({ players: refs, cfg: { ...mode.defaultConfig(), ...s.settings.cfg }, seed: randomSeed(), teams: s.settings.teams, online: true });
@@ -578,6 +593,11 @@ export class Room {
         const v = validateProfile(s, fromId, me.name, msg.color);
         if (v.color) return peer ? this.reject(peer, 'setColor', 'color-taken') : this.event('error', REJECT_TEXT['color-taken']);
         s.players[fromId] = { ...me, color: msg.color };
+        return this.commit();
+      }
+      case 'setWatch': {
+        if (!!me.watch === msg.watch) return;
+        s.players[fromId] = { ...me, watch: msg.watch || undefined };
         return this.commit();
       }
       case 'setTeam': {
@@ -886,6 +906,10 @@ export class Room {
     }
     if (mine) {
       this.joinStatus = 'joined';
+      if (this.wantWatch) {
+        this.wantWatch = false;
+        if (!mine.watch) this.send({ t: 'setWatch', watch: true });
+      }
       if (this.pending.color && mine.color === this.pending.color) delete this.pending.color;
       if (this.pending.name && mine.name === this.pending.name) delete this.pending.name;
     } else if (this.joinStatus === 'resolving') {

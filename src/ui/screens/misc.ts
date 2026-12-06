@@ -152,12 +152,14 @@ export function renderSettings(root: HTMLElement) {
           })),
         'vibrate' in navigator ? onoff('Vibration', s.vibration, 'vibration') : null),
       h('section', { class: 'card' }, h('h2', { text: 'Look' }),
+        segmented('Theme', [{ value: 'dark', label: '🌙 Dark' }, { value: 'light', label: '☀️ Light' }, { value: 'contrast', label: '◐ High contrast' }], s.theme, (v) => set({ theme: v as Settings['theme'] })),
         segmented('Timer colour', [
           { value: 'player', label: 'My player colour' }, { value: 'red', label: 'Red' }, { value: 'green', label: 'Green' },
           { value: 'amber', label: 'Amber' }, { value: 'blue', label: 'Blue' },
         ], s.ledColor, (v) => set({ ledColor: v as Settings['ledColor'] })),
         h('div', { class: 'led-preview' }, ledPanel(undefined, '', ledHex(getLastColor() || undefined)).face)),
       h('section', { class: 'card' }, h('h2', { text: 'Gameplay' }),
+        onoff('Tap anywhere to press (touch screens)', s.tapAnywhere, 'tapAnywhere'),
         segmented('Reduced motion', [{ value: 'auto', label: 'System' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], s.reducedMotion, (v) => set({ reducedMotion: v as Settings['reducedMotion'] }))),
       h('section', { class: 'card' }, h('h2', { text: 'Data' }),
         btn('Reset all data', () => {

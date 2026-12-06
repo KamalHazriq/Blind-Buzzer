@@ -258,4 +258,48 @@ describe('modes', () => {
     expect(cfgTarget({ target: 'custom' })).toBe('5');
     expect(cfgTarget({ target: 'hard' })).toBe('hard');
   });
+
+  it('speed up: window tightens each round and the first miss ends the game', () => {
+    const m = getMode('speedup')!;
+    const s: any = m.init({ players: P(2), cfg: {}, seed: 5, teams: false, online: false });
+    // p0 always 30 ms off, p1 always 120 ms off: p1 falls outside once the window drops under 0.12 s
+    const sum = run(m, s, (t) => ({ elapsedMs: (t.targetMs ?? 0) + (t.pid === 'p0' ? 30 : 120) }));
+    expect(s.endedBy).toEqual(['p1']);
+    expect(sum.winners).toEqual(['p0']);
+    expect(s.round).toBe(11); // round 10 allows 0.12 s (116 ms at display precision), round 11 allows 98 ms
+  });
+
+  it('hot seat: seat scores by grade, callers score for the right call', () => {
+    const m = getMode('hotseat')!;
+    const s: any = m.init({ players: P(3), cfg: { target: 'easy', laps: '1' }, seed: 8, teams: false, online: true });
+    const seatTask = m.tasks(s)[0];
+    expect(seatTask.pid).toBe('p0');
+    m.submit(s, seatTask.id, { elapsedMs: s.targetMs + 60 }); // late, "Very good"
+    const votes = m.tasks(s);
+    expect(votes.map((t) => t.kind)).toEqual(['vote', 'vote']);
+    m.submit(s, votes[0].id, { choice: 1 }); // p1 says late: right
+    m.submit(s, votes[1].id, { choice: 0 }); // p2 says early: wrong
+    expect(s.phase).toBe('reveal');
+    expect(s.points).toEqual({ p0: 2, p1: 1, p2: 0 });
+    m.next(s);
+    expect(m.tasks(s)[0].pid).toBe('p1');
+  });
+
+  it('party: plays every leg and adds up placing points', () => {
+    const m = getMode('party')!;
+    const s: any = m.init({ players: P(3), cfg: { legs: '3' }, seed: 11, teams: false, online: false });
+    expect(s.legs.length).toBe(3);
+    expect(new Set(s.legs.map((l: any) => l.id)).size).toBe(3);
+    const sum = run(m, s, (t) => {
+      const off = t.pid === 'p0' ? 5 : t.pid === 'p1' ? 300 : 600;
+      if (t.kind === 'react') return { elapsedMs: 150 + off };
+      if (t.kind === 'guess' || t.kind === 'stop' && t.targetMs === undefined) return { elapsedMs: 3000, guessMs: 3000 + off };
+      if (t.kind === 'build') return { segmentsMs: [(t.targetMs ?? 0) / 2, (t.targetMs ?? 0) / 2 + off] };
+      if (t.kind === 'vote') return { choice: t.pid === 'p0' ? 1 : 0 };
+      return { elapsedMs: (t.targetMs ?? 3000) + off };
+    }, 3000);
+    expect(sum.phase).toBe('over');
+    expect(sum.winners).toEqual(['p0']);
+    expect(sum.standings[0].score).toBe('9 pts');
+  });
 });

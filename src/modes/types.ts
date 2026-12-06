@@ -10,7 +10,10 @@ export type ModeId =
   | 'tictactoe'
   | 'timebomb'
   | 'ladder'
-  | 'reaction';
+  | 'reaction'
+  | 'speedup'
+  | 'hotseat'
+  | 'party';
 
 export type TeamId = 'A' | 'B';
 
@@ -21,7 +24,7 @@ export interface PlayerRef {
   team?: TeamId;
 }
 
-export type TaskKind = 'stop' | 'guess' | 'build' | 'hold' | 'pick' | 'react';
+export type TaskKind = 'stop' | 'guess' | 'build' | 'hold' | 'pick' | 'react' | 'vote';
 
 /** One thing one player must do right now. Same shape in solo, pass-the-phone and online. */
 export interface Task {
@@ -56,6 +59,8 @@ export interface TaskResult {
   heldMs?: number;
   exploded?: boolean;
   cell?: number;
+  /** Hot Seat call: 0 early, 1 late. */
+  choice?: number;
   miss?: boolean;
 }
 

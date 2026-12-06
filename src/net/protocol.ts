@@ -17,6 +17,8 @@ export interface LobbyPlayer {
   joinedAt: number;
   connected: boolean;
   team?: TeamId;
+  /** Watching only: not dealt into games. */
+  watch?: boolean;
 }
 
 export interface SessionRow {
@@ -63,6 +65,7 @@ export type ClientMsg =
   | { t: 'setColor'; color: string }
   | { t: 'setReady'; ready: boolean }
   | { t: 'setTeam'; team: TeamId }
+  | { t: 'setWatch'; watch: boolean }
   | { t: 'result'; taskId: string; result: TaskResult }
   | { t: 'started'; taskId: string }
   | { t: 'ping' }
@@ -120,6 +123,11 @@ export function parseResult(x: unknown): TaskResult | null {
   }
   if ('exploded' in x) r.exploded = x.exploded === true;
   if ('miss' in x) r.miss = x.miss === true;
+  if ('choice' in x) {
+    const v = num(x.choice, 0, 1);
+    if (v === null || !Number.isInteger(v)) return null;
+    r.choice = v;
+  }
   if ('cell' in x) {
     const v = num(x.cell, 0, 8);
     if (v === null || !Number.isInteger(v)) return null;
@@ -148,6 +156,8 @@ export function parseClientMsg(x: unknown): ClientMsg | null {
     }
     case 'setReady':
       return typeof x.ready === 'boolean' ? { t: 'setReady', ready: x.ready } : null;
+    case 'setWatch':
+      return typeof x.watch === 'boolean' ? { t: 'setWatch', watch: x.watch } : null;
     case 'setTeam':
       return x.team === 'A' || x.team === 'B' ? { t: 'setTeam', team: x.team } : null;
     case 'result': {
@@ -193,7 +203,7 @@ function parseTask(x: unknown): Task | null {
   const id = str(x.id, 48);
   const pid = str(x.pid, 64);
   const kind = x.kind;
-  if (!id || !pid || !['stop', 'guess', 'build', 'hold', 'pick', 'react'].includes(kind as string)) return null;
+  if (!id || !pid || !['stop', 'guess', 'build', 'hold', 'pick', 'react', 'vote'].includes(kind as string)) return null;
   const t: Task = {
     id,
     pid,
@@ -226,7 +236,7 @@ export function parseSnapshot(x: unknown): LobbyState | null {
   if (!code || version === null || !hostId || !['lobby', 'playing', 'finished'].includes(status as string)) return null;
   if (!isObj(x.players) || !isObj(x.settings)) return null;
   const players: Record<string, LobbyPlayer> = {};
-  const entries = Object.entries(x.players).slice(0, DEFAULTS.maxPlayersOnline);
+  const entries = Object.entries(x.players).slice(0, DEFAULTS.maxRoom);
   for (const [id, p] of entries) {
     if (!ID_RE.test(id) || !isObj(p)) return null;
     const team = p.team === 'A' || p.team === 'B' ? p.team : undefined;
@@ -239,6 +249,7 @@ export function parseSnapshot(x: unknown): LobbyState | null {
       joinedAt: num(p.joinedAt, 0, Number.MAX_SAFE_INTEGER) ?? 0,
       connected: p.connected !== false,
       ...(team ? { team } : {}),
+      ...(p.watch === true ? { watch: true } : {}),
     };
   }
   if (!players[hostId]) return null;
@@ -279,7 +290,7 @@ export function parseSnapshot(x: unknown): LobbyState | null {
     out.game = { gameNo: num(g.gameNo, 0, 1e6) ?? 0, summary, tasks: tasks as Task[] };
     if (isObj(g.live)) {
       const live: Record<string, LiveClock> = {};
-      for (const [id, v] of Object.entries(g.live).slice(0, DEFAULTS.maxPlayersOnline)) {
+      for (const [id, v] of Object.entries(g.live).slice(0, DEFAULTS.maxRoom)) {
         if (!ID_RE.test(id) || !isObj(v)) continue;
         const task = str(v.task, 48);
         if (task && TASK_RE.test(task) && (v.st === 'run' || v.st === 'done')) live[id] = { task, st: v.st };
@@ -324,8 +335,8 @@ export const REJECT_TEXT: Record<RejectReason, string> = {
   'name-taken': 'That name is already taken',
   'name-invalid': 'Enter a name (1 to 12 characters)',
   'color-taken': 'That color was just taken',
-  full: 'Room is full (8 players)',
-  started: 'Game in progress, wait for the next one',
+  full: 'Room is full (12 people)',
+  started: 'Game in progress, you can watch until the next one',
   'not-in-room': 'You are not in this room',
   bad: 'Request rejected',
 };
