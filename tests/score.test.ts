@@ -14,10 +14,10 @@ describe('scoreAttempt', () => {
     expect(r.signedError).toBeCloseTo(-0.08);
     expect(r.absError).toBeCloseTo(0.08);
   });
-  it('perfect is under 10 ms', () => {
-    expect(scoreAttempt(3, 3.009).isPerfect).toBe(true);
-    expect(scoreAttempt(3, 2.991).isPerfect).toBe(true);
-    expect(scoreAttempt(3, 3.011).isPerfect).toBe(false);
+  it('perfect is under 20 ms', () => {
+    expect(scoreAttempt(3, 3.019).isPerfect).toBe(true);
+    expect(scoreAttempt(3, 2.981).isPerfect).toBe(true);
+    expect(scoreAttempt(3, 3.021).isPerfect).toBe(false);
   });
   it('handles bad input', () => {
     expect(scoreAttempt(3, NaN).elapsed).toBe(0);
@@ -30,7 +30,7 @@ describe('scoreAttempt', () => {
   });
   it('tiers', () => {
     expect(revealTier(0.005)).toBe('perfect');
-    expect(revealTier(0.04)).toBe('great');
+    expect(revealTier(0.07)).toBe('great');
     expect(revealTier(0.1)).toBe('good');
     expect(revealTier(0.3)).toBe('ok');
     expect(revealTier(0.5)).toBe('miss');

@@ -5,15 +5,17 @@
  * - Start and stop are timestamps, so tab throttling cannot cause drift.
  */
 import { DEFAULTS } from '../config';
-import { fmtSec, fmtSigned, revealTier, scoreAttempt, type RevealTier } from '../core/score';
+import { fmtLed, fmtSec, fmtSigned, revealTier, scoreAttempt, TIERS, type RevealTier } from '../core/score';
 import type { BoardView, Task, TaskResult } from '../modes/types';
 import { MIN_HOLD_MS } from '../modes/timebomb';
+import { DIFFICULTY_HINT, type Difficulty } from '../modes/common';
 import { play, startLoop, stopLoop } from '../sfx';
 import { announce, btn, h, reducedMotion } from './dom';
 
 export interface AttemptOptions {
-  seeItMs: number;
   board?: BoardView;
+  /** Called when the player starts their timer (online: tells the room you are running). */
+  onStart?: () => void;
 }
 
 export interface Outcome {
@@ -37,12 +39,34 @@ const markBuzz = () => (lastBuzzAt = performance.now());
 
 const isTrigger = (e: KeyboardEvent) => (e.code === 'Space' || e.key === ' ' || e.key === 'Enter') && !e.repeat;
 
-/** Shared clock face: ring + digits. Digits fade but keep their box, so no layout shift. */
-function clockFace() {
-  const digits = h('span', { class: 'digits', text: '0.00', attrs: { 'aria-hidden': 'true' } });
-  const ring = h('div', { class: 'ring', attrs: { 'aria-hidden': 'true' } });
-  const face = h('div', { class: 'clock' }, ring, digits);
-  return { face, digits, ring };
+/**
+ * Rectangular LED panel. Unlit "88:88:88" segments sit behind the lit digits.
+ * The clock is blind from the start: once running the lit digits go dark and only the status lamp blinks.
+ */
+export function ledPanel(text = fmtLed(0), extra = '') {
+  const digits = h('span', { class: 'led-digits', text, attrs: { 'aria-hidden': 'true' } });
+  const face = h('div', { class: `clock led ${extra}`.trim() },
+    h('span', { class: 'led-lamp', attrs: { 'aria-hidden': 'true' } }),
+    h('span', { class: 'led-ghost', text: '88:88:88', attrs: { 'aria-hidden': 'true' } }),
+    digits);
+  return { face, digits };
+}
+const clockFace = () => ledPanel();
+
+/** Card for setup and lobby: the difficulty in words and how close each grade needs to be. */
+export function scoringCard(difficulty?: string) {
+  const hint = difficulty && difficulty in DIFFICULTY_HINT ? DIFFICULTY_HINT[difficulty as Difficulty] : null;
+  return h('section', { class: 'card' }, h('h2', { text: 'Scoring' }),
+    hint ? h('p', { class: 'muted small', text: `Targets: ${hint}` }) : null,
+    tierLegend(),
+    h('p', { class: 'muted small', text: 'Grades count how far off you stop, early or late. Running past twice the target is a miss.' }));
+}
+
+/** One-line scoring legend: how far off each grade allows. */
+export function tierLegend(compact = false) {
+  return h('div', { class: `tier-legend${compact ? ' compact' : ''}`, attrs: { 'aria-label': 'Scoring' } },
+    ...TIERS.map((t) => h('span', { class: `tl tier-${t.tier}` }, h('b', { text: t.label }), h('small', { text: `±${t.within.toFixed(2)} s` }))),
+    h('span', { class: 'tl tier-miss' }, h('b', { text: 'Way off' }), h('small', { text: `> ${TIERS[TIERS.length - 1].within.toFixed(2)} s` })));
 }
 
 function buzzer(label: string) {
@@ -61,9 +85,9 @@ export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions):
     case 'guess':
       return stopLike(root, task, opts, true);
     case 'build':
-      return buildAttempt(root, task);
+      return buildAttempt(root, task, opts.onStart);
     case 'hold':
-      return holdAttempt(root, task);
+      return holdAttempt(root, task, opts.onStart);
     case 'pick':
       return pickAttempt(root, task, opts.board);
     default:
@@ -102,7 +126,7 @@ export function outcomeForStop(targetMs: number | undefined, elapsedMs: number, 
   if (miss) return { result: { elapsedMs, miss: true }, headline: 'MISS', sub: `Ran past ${fmtSec((targetMs * 2) / 1000)} s`, tier: 'miss', perfect: false, signedSec: sc.signedError };
   return {
     result: { elapsedMs },
-    headline: sc.isPerfect ? '0.00' : fmtSigned(sc.signedError),
+    headline: fmtSigned(sc.signedError),
     sub: `${sc.signedError > 0.005 ? 'Late' : sc.signedError < -0.005 ? 'Early' : 'Perfect'} · real time ${fmtSec(sc.elapsed)} s`,
     tier: revealTier(sc.absError),
     perfect: sc.isPerfect,
@@ -117,17 +141,14 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
   const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: 'Press START when you are ready' });
   const bz = buzzer('START');
   const label = h('p', { class: 'target-label', text: task.label });
-  const el = h('section', { class: 'attempt', attrs: { 'aria-label': 'Timer' } }, label, face, status, bz);
+  const legend = task.targetMs !== undefined && !isGuess ? tierLegend(true) : null;
+  const el = h('section', { class: 'attempt', attrs: { 'aria-label': 'Timer' } }, label, face, status, bz, legend);
   root.appendChild(el);
 
-  const showDigits = task.seeIt && opts.seeItMs > 0 && !isGuess;
-  if (!showDigits) face.classList.add('hidden');
-  /** No countdown: the player's own press starts the clock, the next press stops it. */
+  /** No countdown and no preview: the player's own press starts a blind clock, the next press stops it. */
   let state: 'armed' | 'running' | 'stopped' = 'armed';
   let t0 = 0;
   let raf = 0;
-  let hiddenDone = !showDigits;
-  let lastTick = 0;
   const timers: ReturnType<typeof setTimeout>[] = [];
 
   const cleanup = () => {
@@ -147,6 +168,7 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     cancelAnimationFrame(raf);
     stopLoop();
     bz.disabled = true;
+    face.classList.remove('running');
     face.classList.add('stopped');
     if (!auto) play('buzzPress');
     if (isGuess) {
@@ -188,22 +210,6 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     if (state !== 'running') return;
     const el = performance.now() - t0;
     if (el >= task.maxMs) return stop(performance.now(), true);
-    if (!hiddenDone) {
-      digits.textContent = fmtSec(el / 1000);
-      const sec = Math.floor(el / 1000);
-      if (sec > lastTick) {
-        lastTick = sec;
-        play('tick');
-      }
-      if (el >= opts.seeItMs) {
-        hiddenDone = true;
-        face.classList.add('hidden');
-        play('hideWhoosh');
-        startLoop('runningLoop');
-        announce('Digits hidden. Stop by feel.');
-        status.textContent = 'Stop by feel';
-      }
-    }
     raf = requestAnimationFrame(draw);
   };
 
@@ -212,10 +218,13 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     t0 = now;
     setBuzzerLabel(bz, 'STOP');
     bz.classList.add('live-run');
-    face.classList.add('running');
+    face.classList.add('running', 'hidden');
+    digits.textContent = '--:--:--';
     play('go');
-    status.textContent = showDigits ? 'Watch it…' : 'Running. Stop by feel';
-    if (!showDigits) startLoop('runningLoop');
+    status.textContent = 'Running blind. Stop by feel';
+    announce('Running. Stop by feel.');
+    startLoop('runningLoop');
+    opts.onStart?.();
     timers.push(setTimeout(() => stop(performance.now(), true), task.maxMs + 50));
     raf = requestAnimationFrame(draw);
   };
@@ -263,7 +272,7 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
 
 // ------------------------------------------------------------------ build
 
-function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
+function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void): AttemptHandle {
   const n = task.segments ?? 3;
   const pips = h('div', { class: 'pips', attrs: { 'aria-hidden': 'true' } }, ...Array.from({ length: n }, () => h('span', { class: 'pip' })));
   const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: `Segment 1 of ${n}: tap START` });
@@ -284,6 +293,7 @@ function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
 
   const press = (now: number) => {
     if (!running) {
+      if (!segs.length) onStart?.();
       running = true;
       t0 = now;
       setBuzzerLabel(bz, 'STOP');
@@ -312,10 +322,10 @@ function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
       const err = (sum - target) / 1000;
       H.finish({
         result: { segmentsMs: segs, ...(miss ? { miss: true } : {}) },
-        headline: miss ? 'MISS' : Math.abs(err) < 0.01 ? '0.00' : fmtSigned(err),
+        headline: miss ? 'MISS' : fmtSigned(err),
         sub: `${segs.map((x) => fmtSec(x / 1000)).join(' + ')} = ${fmtSec(sum / 1000)} s`,
         tier: revealTier(Math.abs(err), miss),
-        perfect: !miss && Math.abs(err) < 0.01,
+        perfect: !miss && Math.abs(err) < DEFAULTS.perfectMs / 1000,
         signedSec: err,
       });
       return;
@@ -341,7 +351,7 @@ function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
 
 // ------------------------------------------------------------------ hold (time bomb)
 
-function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
+function holdAttempt(root: HTMLElement, task: Task, onStart?: () => void): AttemptHandle {
   const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' } });
   const banked = h('p', { class: 'banked', text: `You have banked ${fmtSec((task.bankedMs ?? 0) / 1000)} s` });
   const bomb = h('div', { class: 'bomb', attrs: { 'aria-hidden': 'true' }, text: '💣' });
@@ -380,6 +390,7 @@ function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
     if (holding) return;
     holding = true;
     t0 = now;
+    onStart?.();
     bz.classList.add('live');
     setBuzzerLabel(bz, 'HOLDING');
     bomb.classList.add('lit');
@@ -504,7 +515,7 @@ export function outcomeEl(o: Outcome, who?: string) {
 }
 
 export function tierText(t: RevealTier) {
-  return { perfect: 'PERFECT', great: 'Great', good: 'Good', ok: 'Okay', miss: 'Way off' }[t];
+  return { perfect: 'PERFECT', great: 'Very good', good: 'Good', ok: 'Okay', miss: 'Way off' }[t];
 }
 
 /** Drum roll then the reveal sound that matches the tier. */

@@ -1,6 +1,6 @@
 import { APP_NAME, COLORS, colorById, DEFAULTS, TEAM_INFO } from '../../config';
 import { normaliseCode } from '../../core/rng';
-import { getLastColor, getLastName, getPlayerId, getSettings, setLastColor, setLastName } from '../../core/storage';
+import { getLastColor, getLastName, getPlayerId, setLastColor, setLastName } from '../../core/storage';
 import { recordAttempt, recordGame } from '../../game/progress';
 import { fits, getMode, MODES } from '../../modes';
 import type { Summary, Task } from '../../modes/types';
@@ -8,7 +8,8 @@ import { REJECT_TEXT, type LobbyPlayer, type LobbyState } from '../../net/protoc
 import { crownHolders, sortedPlayers, validateProfile, type Room } from '../../net/room';
 import { online } from '../../net/session';
 import { play } from '../../sfx';
-import { outcomeEl, revealSound, runAttempt, type AttemptHandle } from '../attempt';
+import { outcomeEl, revealSound, runAttempt, tierLegend, type AttemptHandle } from '../attempt';
+import { fmtLed } from '../../core/score';
 import { announce, append, avatar, btn, clear, copyText, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
 import { bombEl, boardSummaryEl, modeCard, revealEl, standingsEl } from '../views';
 
@@ -385,7 +386,8 @@ function settingsCard(room: Room, s: LobbyState, count: number) {
     return h('section', { class: 'card' }, h('h2', { text: 'Game' }),
       h('p', {}, h('b', { text: `${mode.icon} ${mode.title}` }), ` · ${mode.blurb}`),
       lines.length ? h('p', { class: 'muted', text: lines.join(' · ') }) : null,
-      s.settings.teams ? h('p', { class: 'muted', text: 'Teams on' }) : null);
+      s.settings.teams ? h('p', { class: 'muted', text: 'Teams on' }) : null,
+      tierLegend(true));
   }
   const grid = h('div', { class: 'mode-grid compact' }, ...MODES.map((m) => modeCard(m, 'online', count, s.settings.teams && m.teams, m.id === mode.id, () => room.updateSettings({ mode: m.id }))));
   const fields = mode.fields.map((f) => segmented(f.label, f.options, cfg[f.key] ?? f.options[0].value, (v) => room.updateSettings({ cfg: { [f.key]: v } })));
@@ -408,7 +410,7 @@ function settingsCard(room: Room, s: LobbyState, count: number) {
     tttPick = h('div', {}, sel('Player X', x, 'x'), sel('Player O', o, 'o'), h('p', { class: 'muted small', text: 'Everyone else spectates.' }));
   }
   const f = fits(mode, 'online', count, s.settings.teams);
-  return h('section', { class: 'card' }, h('h2', { text: 'Game (host)' }), grid, !f.ok ? h('p', { class: 'warn small', text: `${mode.title} ${f.reason}` }) : null, ...fields, teams, tttPick);
+  return h('section', { class: 'card' }, h('h2', { text: 'Game (host)' }), grid, !f.ok ? h('p', { class: 'warn small', text: `${mode.title} ${f.reason}` }) : null, ...fields, teams, tttPick, tierLegend(true));
 }
 
 // ------------------------------------------------------------------ game
@@ -419,13 +421,14 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
   const banner = h('div');
   const head = h('div');
   const top = h('div');
+  const arena = h('div');
   const stage = h('div', { class: 'stage' });
   const side = h('div');
   let stageKey = '';
   let handle: AttemptHandle | null = null;
   let recordedGame = -1;
   root.appendChild(h('main', { class: 'screen play online-game wide' }, banner, head,
-    h('div', { class: 'game-grid' }, h('div', { class: 'game-main' }, top, stage), h('aside', { class: 'game-side', attrs: { 'aria-label': 'Standings' } }, side))));
+    h('div', { class: 'game-grid' }, h('div', { class: 'game-main' }, arena, top, stage), h('aside', { class: 'game-side', attrs: { 'aria-label': 'Standings' } }, side))));
 
   const draw = () => {
     if (room.hostLeft) return hostLeft(root, room);
@@ -446,6 +449,9 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
 
     const task = room.myTask();
     const key = sum.phase === 'reveal' ? `reveal:${sum.roundLabel}:${sum.reveal?.title}:${sum.reveal?.note}` : task ? `task:${task.id}:${task.fuseMs ?? ''}` : `wait:${g.tasks.map((t) => t.id).join(',')}`;
+    clear(arena);
+    const live = liveClocksEl(s, room.playerId);
+    if (live) arena.appendChild(live);
     clear(top);
     if (!task || task.kind !== 'pick') {
       const bv = boardSummaryEl(sum);
@@ -473,7 +479,7 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
       return;
     }
     if (task) {
-      handle = runAttempt(stage, task, { seeItMs: getSettings().seeItMs, board: sum.board });
+      handle = runAttempt(stage, task, { board: sum.board, onStart: () => room.reportStart(task.id) });
       const t: Task = task;
       handle.done.then((o) => {
         room.submitResult(t.id, o.result);
@@ -504,6 +510,49 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
     unsub();
     handle?.cancel();
   };
+}
+
+/**
+ * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a blinking lamp;
+ * times appear for everyone at the reveal, so nobody gets a cue from another player's stop.
+ */
+function liveClocksEl(s: LobbyState, me: string) {
+  const g = s.game;
+  if (!g) return null;
+  const sum = g.summary;
+  const pids = sum.standings.map((r) => r.pid).filter((pid) => s.players[pid]);
+  if (pids.length < 2 || sum.modeId === 'tictactoe') return null;
+  const rows = sum.reveal?.rows ?? [];
+  const panels = pids.map((pid) => {
+    const p = s.players[pid];
+    const pending = g.tasks.find((t) => t.pid === pid);
+    const lv = g.live?.[pid];
+    let st = 'idle';
+    let text = '--:--:--';
+    let note = 'Waiting';
+    if (sum.phase !== 'play') {
+      const row = rows.find((r) => r.pid === pid && !r.name.startsWith('Team '));
+      const m = row?.sub?.match(/(\d+\.\d\d)(?: s)?$/);
+      if (row) {
+        st = `shown tier-${row.tier ?? 'none'}`;
+        text = m ? fmtLed(Number(m[1]) * 1000) : '--:--:--';
+        note = row.main;
+      }
+    } else if (pending) {
+      const running = lv?.task === pending.id && lv.st === 'run';
+      st = running ? 'run' : 'ready';
+      text = running ? '--:--:--' : fmtLed(0);
+      note = running ? 'Running' : 'Ready';
+    } else if (lv?.st === 'done') {
+      st = 'done';
+      note = 'Locked in';
+    }
+    return h('div', { class: `mini-clock ${st}${pid === me ? ' me' : ''}`, style: { '--c': colorById(p.color).hex } },
+      h('div', { class: 'mini-head' }, h('span', { class: 'mini-dot' }), h('b', { text: pid === me ? `${p.name} (you)` : p.name })),
+      h('div', { class: 'clock led mini' }, h('span', { class: 'led-lamp' }), h('span', { class: 'led-ghost', text: '88:88:88' }), h('span', { class: 'led-digits', text })),
+      h('small', { class: 'mini-note', text: note }));
+  });
+  return h('section', { class: 'live-clocks', attrs: { 'aria-label': 'Live clocks' } }, ...panels);
 }
 
 function waitingEl(s: LobbyState, tasks: Task[]) {

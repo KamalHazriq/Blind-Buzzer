@@ -54,7 +54,6 @@ export interface Settings {
   catGame: boolean;
   catCrowd: boolean;
   vibration: boolean;
-  seeItMs: number; // 0, 1000, 2000, 3000
   reducedMotion: 'auto' | 'on' | 'off';
 }
 
@@ -65,7 +64,6 @@ const DEFAULT_SETTINGS: Settings = {
   catGame: true,
   catCrowd: true,
   vibration: true,
-  seeItMs: 2000,
   reducedMotion: 'auto',
 };
 

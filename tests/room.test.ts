@@ -180,9 +180,13 @@ describe('online room', () => {
       for (const r of [host, a, b]) {
         const t = r.myTask() as Task;
         expect(t?.kind).toBe('stop');
+        r.reportStart(t.id);
+        await flush();
+        expect(b.state!.game!.live![r.playerId]).toEqual({ task: t.id, st: 'run' });
         r.submitResult(t.id, { elapsedMs: 5000 + off[r.playerId] });
       }
       await flush();
+      expect(b.state!.game!.live!.c1.st).toBe('done');
       expect(host.state!.game!.summary.phase).toBe('reveal');
       expect(a.state!.game!.summary.reveal!.rows[0].pid).toBe('c1');
       host.next();

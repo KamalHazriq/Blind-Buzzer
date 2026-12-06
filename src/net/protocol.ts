@@ -32,10 +32,17 @@ export interface RoomSettings {
   teams: boolean;
 }
 
+/** Live clock state per player, so everyone can watch the others' (blind) clocks. */
+export interface LiveClock {
+  task: string;
+  st: 'run' | 'done';
+}
+
 export interface GameView {
   gameNo: number;
   summary: Summary;
   tasks: Task[];
+  live?: Record<string, LiveClock>;
 }
 
 export interface LobbyState {
@@ -56,6 +63,7 @@ export type ClientMsg =
   | { t: 'setColor'; color: string }
   | { t: 'setReady'; ready: boolean }
   | { t: 'result'; taskId: string; result: TaskResult }
+  | { t: 'started'; taskId: string }
   | { t: 'ping' }
   | { t: 'leave' };
 
@@ -143,6 +151,10 @@ export function parseClientMsg(x: unknown): ClientMsg | null {
       const result = parseResult(x.result);
       if (!taskId || !TASK_RE.test(taskId) || !result) return null;
       return { t: 'result', taskId, result };
+    }
+    case 'started': {
+      const taskId = str(x.taskId, 48);
+      return taskId && TASK_RE.test(taskId) ? { t: 'started', taskId } : null;
     }
     case 'ping':
       return { t: 'ping' };
@@ -258,6 +270,15 @@ export function parseSnapshot(x: unknown): LobbyState | null {
     const summary = sanitize(g.summary) as Summary | null;
     if (!isObj(summary) || !Array.isArray((summary as Summary).standings)) return null;
     out.game = { gameNo: num(g.gameNo, 0, 1e6) ?? 0, summary, tasks: tasks as Task[] };
+    if (isObj(g.live)) {
+      const live: Record<string, LiveClock> = {};
+      for (const [id, v] of Object.entries(g.live).slice(0, DEFAULTS.maxPlayersOnline)) {
+        if (!ID_RE.test(id) || !isObj(v)) continue;
+        const task = str(v.task, 48);
+        if (task && TASK_RE.test(task) && (v.st === 'run' || v.st === 'done')) live[id] = { task, st: v.st };
+      }
+      out.game.live = live;
+    }
   }
   return out;
 }
