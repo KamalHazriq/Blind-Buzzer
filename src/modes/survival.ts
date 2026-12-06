@@ -1,10 +1,15 @@
 import { fmtSec } from '../core/score';
-import { baseState, evalStop, randTargetMs, rankBy, recordErr, sortRows, standing, stopRow, stopTask, winnersOf, type StopEval } from './common';
+import { baseState, evalStop, MAX_SECONDS_FIELD, pickTarget, rankBy, recordErr, sortRows, standing, stopRow, stopTask, winnersOf, type StopEval } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
+
+export interface SurvivalCfg {
+  maxs?: string;
+}
 
 export const allowedMs = (round: number) => Math.max(50, 500 * Math.pow(0.92, round - 1));
 
 interface S extends BaseState {
+  cfg: SurvivalCfg;
   targetMs: number;
   alive: Record<string, boolean>;
   survived: Record<string, number>;
@@ -15,7 +20,7 @@ interface S extends BaseState {
 
 const tid = (s: S, pid: string) => `${s.round}:${pid}`;
 
-export const survival: Mode<S, Record<string, never>> = {
+export const survival: Mode<S, SurvivalCfg> = {
   id: 'survival',
   title: 'Survival',
   blurb: 'Random targets, shrinking margin. One miss and you are out.',
@@ -24,10 +29,11 @@ export const survival: Mode<S, Record<string, never>> = {
   local: [1, 6],
   online: [2, 8],
   teams: false,
-  fields: [],
-  defaultConfig: () => ({}),
+  fields: [MAX_SECONDS_FIELD],
+  defaultConfig: () => ({ maxs: '10' }),
   init(ctx) {
     const s = baseState('survival', ctx) as S;
+    s.cfg = { ...ctx.cfg };
     s.alive = {};
     s.survived = {};
     s.results = {};
@@ -36,7 +42,7 @@ export const survival: Mode<S, Record<string, never>> = {
       s.alive[p.id] = true;
       s.survived[p.id] = 0;
     }
-    s.targetMs = randTargetMs(s, 2, 10);
+    s.targetMs = pickTarget(s, { target: 'random', maxs: s.cfg?.maxs }, 2, 10);
     return s;
   },
   tasks(s) {
@@ -76,7 +82,7 @@ export const survival: Mode<S, Record<string, never>> = {
     s.round++;
     s.results = {};
     s.revealRows = [];
-    s.targetMs = randTargetMs(s, 2, 10);
+    s.targetMs = pickTarget(s, { target: 'random', maxs: s.cfg?.maxs }, 2, 10);
     s.phase = 'play';
   },
   summary(s): Summary {

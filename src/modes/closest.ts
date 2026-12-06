@@ -1,5 +1,5 @@
 import { fmtSec } from '../core/score';
-import { fmtErrTotal, rankBy, standing, targetFromCfg, cfgTarget, DIFFICULTY_OPTIONS, winnersOf } from './common';
+import { fmtErrTotal, rankBy, standing, pickTarget, MAX_SECONDS_FIELD, roundOptions, cfgRounds, DIFFICULTY_OPTIONS, winnersOf } from './common';
 import { trInit, trNext, trSubmit, trTasks, type TRState } from './targetRounds';
 import type { Mode, Summary, TeamId } from './types';
 
@@ -7,6 +7,8 @@ export interface ClosestCfg {
   target: string;
   /** Seconds typed by the host when target is 'custom'. */
   custom?: string;
+  /** Longest random target in seconds. */
+  maxs?: string;
   rounds: string;
 }
 
@@ -14,7 +16,7 @@ interface S extends TRState {
   cfg: ClosestCfg;
 }
 
-const pick = (s: TRState) => targetFromCfg(s, cfgTarget((s as S).cfg), 1, 10);
+const pick = (s: TRState) => pickTarget(s, (s as S).cfg, 1, 10);
 
 export const closest: Mode<S, ClosestCfg> = {
   id: 'closest',
@@ -27,12 +29,13 @@ export const closest: Mode<S, ClosestCfg> = {
   teams: true,
   fields: [
     { key: 'target', label: 'Difficulty', options: DIFFICULTY_OPTIONS },
-    { key: 'rounds', label: 'Rounds', options: ['1', '3', '5'].map((v) => ({ value: v, label: v })) },
+    MAX_SECONDS_FIELD,
+    { key: 'rounds', label: 'Rounds', options: roundOptions() },
   ],
-  defaultConfig: () => ({ target: 'easy', rounds: '3' }),
+  defaultConfig: () => ({ target: 'easy', rounds: '3', maxs: '10' }),
   init(ctx) {
-    const rounds = Math.max(1, Math.min(5, Number(ctx.cfg.rounds) || 3));
-    const s = trInit('closest', ctx, rounds, (st) => targetFromCfg(st, cfgTarget(ctx.cfg), 1, 10)) as S;
+    const rounds = cfgRounds(ctx.cfg.rounds, 3);
+    const s = trInit('closest', ctx, rounds, (st) => pickTarget(st, ctx.cfg, 1, 10)) as S;
     s.cfg = { ...ctx.cfg };
     return s;
   },

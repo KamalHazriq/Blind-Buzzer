@@ -224,6 +224,8 @@ function parseTask(x: unknown): Task | null {
   const delay = num(x.delayMs, 0, 10_000);
   if (delay !== null) t.delayMs = delay;
   if (x.syncGo === true) t.syncGo = true;
+  const run = num(x.runMs, 0, 120_000);
+  if (run !== null) t.runMs = run;
   return t;
 }
 

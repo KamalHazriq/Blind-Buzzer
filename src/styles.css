@@ -290,9 +290,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .led-digits { color: var(--led); text-shadow: 0 0 6px color-mix(in srgb, var(--led) 90%, transparent), 0 0 22px color-mix(in srgb, var(--led) 55%, transparent); transition: opacity 0.25s; }
 .clock.led.hidden .led-digits { opacity: 0.35; text-shadow: none; }
 .led-lamp { position: absolute; top: 0.55rem; right: 0.8rem; width: 9px; height: 9px; border-radius: 50%; background: #3a0a0a; }
-.clock.led.running .led-lamp { background: var(--led); box-shadow: 0 0 10px var(--led); animation: blink 1s steps(2, start) infinite; }
+.clock.led.running .led-lamp { background: var(--led); box-shadow: 0 0 10px var(--led); }
 .clock.led.stopped .led-lamp { background: var(--green); box-shadow: 0 0 10px var(--green); }
-@keyframes blink { to { visibility: hidden; } }
 .clock.led.mini { width: 100%; padding: 0.55rem 0.6rem 0.5rem; border-radius: 10px; box-shadow: inset 0 0 0 3px #050607, 0 6px 18px rgba(0, 0, 0, 0.5); }
 .clock.led.mini::after { display: none; }
 .clock.led.mini .led-ghost, .clock.led.mini .led-digits { font-size: clamp(1.1rem, 3.2vw, 1.55rem); padding: 0.3rem 0.45rem; }
@@ -308,7 +307,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .mini-note { color: var(--muted); font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; text-align: center; }
 .mini-clock.run .clock.led { }
 .mini-clock.run .led-digits { opacity: 0.35; text-shadow: none; }
-.mini-clock.run .led-lamp { background: var(--led); box-shadow: 0 0 8px var(--led); animation: blink 1s steps(2, start) infinite; }
+.mini-clock.run .led-lamp { background: var(--led); box-shadow: 0 0 8px var(--led); }
 .mini-clock.run .mini-note { color: #ff6b6b; }
 .mini-clock.ready .mini-note { color: var(--warn); }
 .mini-clock.done .led-lamp { background: var(--green); box-shadow: 0 0 8px var(--green); }

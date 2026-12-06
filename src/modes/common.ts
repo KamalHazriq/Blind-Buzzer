@@ -75,6 +75,22 @@ export const DIFFICULTY_HINT: Record<Difficulty | 'custom', string> = {
 export function targetFromCfg(s: BaseState, cfg: string, minS = 2, maxS = 12): number {
   const n = Number(cfg);
   if (cfg !== '' && Number.isFinite(n) && n > 0) return n * 1000;
+  // avoid repeating recent targets in the same game
+  const used = (s.usedTargets ??= []);
+  const span = maxS - minS + 1;
+  const window = cfg === 'easy' ? Math.min(used.length, Math.max(0, Math.floor(span / 2))) : Math.min(used.length, 8);
+  const recent = window > 0 ? used.slice(-window) : [];
+  let v = 0;
+  for (let i = 0; i < 20; i++) {
+    v = rawTarget(s, cfg, minS, maxS);
+    if (!recent.includes(v)) break;
+  }
+  used.push(v);
+  if (used.length > 20) used.shift();
+  return v;
+}
+
+function rawTarget(s: BaseState, cfg: string, minS: number, maxS: number): number {
   const whole = minS + Math.floor(rand(s) * (maxS - minS + 1));
   if (cfg === 'easy') return Math.min(maxS, whole) * 1000;
   if (cfg === 'medium') {
@@ -89,6 +105,30 @@ export function targetFromCfg(s: BaseState, cfg: string, minS = 2, maxS = 12): n
   }
   return randTargetMs(s, minS, maxS);
 }
+
+/** "Max seconds" setting shared by target modes. */
+export const MAX_SECONDS_FIELD = {
+  key: 'maxs',
+  label: 'Max seconds',
+  options: ['5', '10', '15', '20', '30', '60'].map((v) => ({ value: v, label: `${v} s` })),
+};
+
+/** Longest target from the "Max seconds" setting, or the mode's own default. */
+export function cfgMax(cfg: { maxs?: string }, def: number): number {
+  const n = Number(cfg.maxs);
+  return Number.isFinite(n) && n >= 3 && n <= 60 ? Math.round(n) : def;
+}
+
+/** Random target for this round, honouring difficulty, custom time and max seconds. */
+export function pickTarget(s: BaseState, cfg: { target?: string; custom?: string; maxs?: string }, defMin: number, defMax: number): number {
+  const maxS = cfgMax(cfg, defMax);
+  const minS = Math.max(1, Math.min(defMin, maxS - 2));
+  return targetFromCfg(s, cfgTarget(cfg), minS, maxS);
+}
+
+/** Rounds setting choices. */
+export const roundOptions = (vals = ['1', '3', '5', '10', '15', '20']) => vals.map((v) => ({ value: v, label: v }));
+export const cfgRounds = (raw: string | undefined, def = 3, max = 20) => Math.max(1, Math.min(max, Math.round(Number(raw)) || def));
 
 export const player = (s: BaseState, pid: string): PlayerRef =>
   s.players.find((p) => p.id === pid) ?? { id: pid, name: '?', color: 'snow' };

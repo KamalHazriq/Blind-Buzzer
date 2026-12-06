@@ -50,6 +50,8 @@ export interface Task {
   delayMs?: number;
   /** Reaction online: GO comes from the host for everyone at once. */
   syncGo?: boolean;
+  /** Guess the Time: the clock stops itself after this long. */
+  runMs?: number;
 }
 
 export interface TaskResult {
@@ -128,6 +130,8 @@ export interface BaseState {
   online: boolean;
   dropped: Record<string, boolean>;
   errStats: Record<string, { sum: number; n: number }>;
+  /** Recent random targets, so a game does not repeat itself. */
+  usedTargets?: number[];
 }
 
 export interface ModeContext<C> {

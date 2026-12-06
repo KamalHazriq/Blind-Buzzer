@@ -45,13 +45,13 @@ export const reaction: Mode<S, ReactionCfg> = {
   online: [1, 8],
   teams: false,
   fields: [
-    { key: 'rounds', label: 'Rounds', options: ['3', '5', '10'].map((v) => ({ value: v, label: v })) },
+    { key: 'rounds', label: 'Rounds', options: ['3', '5', '10', '15', '20'].map((v) => ({ value: v, label: v })) },
     { key: 'start', label: 'GO signal', onlineOnly: true, options: [{ value: 'together', label: 'Same GO for all (race)' }, { value: 'own', label: 'Each on their own' }] },
   ],
   defaultConfig: () => ({ rounds: '5', start: 'together' }),
   init(ctx) {
     const s = baseState('reaction', ctx) as S;
-    s.totalRounds = Math.max(1, Math.min(10, Number(ctx.cfg.rounds) || 5));
+    s.totalRounds = Math.max(1, Math.min(20, Number(ctx.cfg.rounds) || 5));
     s.sync = ctx.online && ctx.cfg.start !== 'own';
     s.results = {};
     s.total = Object.fromEntries(s.players.map((p) => [p.id, 0]));
