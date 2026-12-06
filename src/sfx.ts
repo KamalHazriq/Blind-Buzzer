@@ -88,10 +88,18 @@ function track(node: AudioScheduledSourceNode, out: GainNode) {
   };
 }
 
+/** Sound packs reshape every synthesized tone: retro forces square waves, soft uses sine waves a bit lower and quieter. */
+let pack: 'arcade' | 'retro' | 'soft' = 'arcade';
+
 function tone(c: AudioContext, dest: AudioNode, f: number, t: number, dur: number, o: ToneOpts = {}) {
   const osc = c.createOscillator();
   const g = c.createGain();
-  osc.type = o.type ?? 'sine';
+  osc.type = pack === 'retro' ? 'square' : pack === 'soft' ? 'sine' : o.type ?? 'sine';
+  if (pack === 'soft') {
+    f *= 0.85;
+    if (o.to) o = { ...o, to: o.to * 0.85, gain: (o.gain ?? 0.3) * 0.7 };
+    else o = { ...o, gain: (o.gain ?? 0.3) * 0.7 };
+  } else if (pack === 'retro') o = { ...o, gain: (o.gain ?? 0.3) * 0.55 };
   osc.frequency.setValueAtTime(f, t);
   if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), t + dur);
   if (o.vibrato) {
@@ -228,6 +236,7 @@ const R: Record<Exclude<SfxEvent, 'runningLoop' | 'bombHoldLoop'>, Recipe> = {
 
 function allowed(e: SfxEvent): { ok: boolean; vol: number } {
   const s = getSettings();
+  pack = s.soundPack;
   if (s.muted) return { ok: false, vol: 0 };
   const cat = categoryOf(e);
   if ((cat === 'ui' && !s.catUi) || (cat === 'game' && !s.catGame) || (cat === 'crowd' && !s.catCrowd)) return { ok: false, vol: 0 };

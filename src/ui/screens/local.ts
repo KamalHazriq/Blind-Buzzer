@@ -7,7 +7,7 @@ import { fits, getMode, MODES } from '../../modes';
 import type { PlayerRef, Task, TeamId } from '../../modes/types';
 import { play } from '../../sfx';
 import { outcomeEl, revealSound, runAttempt, scoringCard, type AttemptHandle } from '../attempt';
-import { announce, avatar, btn, clear, h, navigate, primary, segmented } from '../dom';
+import { announce, avatar, btn, clear, customTargetField, h, navigate, primary, segmented } from '../dom';
 import { bombEl, boardSummaryEl, modeCard, modePicker, revealEl, standingsEl } from '../views';
 
 // ------------------------------------------------------------------ home
@@ -114,13 +114,20 @@ export function renderSetup(root: HTMLElement, modeId: string) {
 
     const fields = mode.fields
       .filter((fl) => !fl.onlineOnly)
-      .map((fl) =>
+      .flatMap((fl) => [
         segmented(fl.label, fl.options, cfg[fl.key] ?? fl.options[0].value, (v) => {
           d.cfg[mode.id] = { ...cfg, [fl.key]: v };
           save();
           draw();
         }),
-      );
+        fl.key === 'target' && cfg.target === 'custom'
+          ? customTargetField(cfg.custom, (v) => {
+              d.cfg[mode.id] = { ...cfg, custom: v };
+              save();
+              draw();
+            })
+          : null,
+      ]);
 
     root.appendChild(
       h(
@@ -225,7 +232,7 @@ export function renderLocalPlay(root: HTMLElement): () => void {
     const stage = h('div', { class: 'stage' });
     const who = g.solo ? null : h('p', { class: 'who', text: nameOf(t.pid) });
     frame(who, sum.info && t.kind !== 'stop' ? h('p', { class: 'info', text: sum.info }) : null, stage);
-    handle = runAttempt(stage, t, { board: sum.board });
+    handle = runAttempt(stage, t, { board: sum.board, playerColor: g.setup.players.find((p) => p.id === t.pid)?.color });
     handle.done.then((o) => {
       if (!alive) return;
       g.mode.submit(g.state, t.id, o.result);

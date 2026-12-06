@@ -8,6 +8,8 @@ import type { RevealTier } from '../core/score';
 
 export interface ReactionCfg {
   rounds: string;
+  /** Online: 'together' = one GO from the host for everyone; 'own' = each player gets their own GO. */
+  start?: string;
 }
 
 /** A false start counts as this many ms. */
@@ -16,6 +18,7 @@ export const FALSE_START_MS = 1000;
 export const REACT_MAX_MS = 2000;
 
 interface S extends BaseState {
+  sync: boolean;
   totalRounds: number;
   delayMs: number;
   results: Record<string, { ms: number; miss: boolean }>;
@@ -41,11 +44,15 @@ export const reaction: Mode<S, ReactionCfg> = {
   local: [1, 6],
   online: [1, 8],
   teams: false,
-  fields: [{ key: 'rounds', label: 'Rounds', options: ['3', '5', '10'].map((v) => ({ value: v, label: v })) }],
-  defaultConfig: () => ({ rounds: '5' }),
+  fields: [
+    { key: 'rounds', label: 'Rounds', options: ['3', '5', '10'].map((v) => ({ value: v, label: v })) },
+    { key: 'start', label: 'GO signal', onlineOnly: true, options: [{ value: 'together', label: 'Same GO for all (race)' }, { value: 'own', label: 'Each on their own' }] },
+  ],
+  defaultConfig: () => ({ rounds: '5', start: 'together' }),
   init(ctx) {
     const s = baseState('reaction', ctx) as S;
     s.totalRounds = Math.max(1, Math.min(10, Number(ctx.cfg.rounds) || 5));
+    s.sync = ctx.online && ctx.cfg.start !== 'own';
     s.results = {};
     s.total = Object.fromEntries(s.players.map((p) => [p.id, 0]));
     s.best = Object.fromEntries(s.players.map((p) => [p.id, Infinity]));
@@ -64,8 +71,10 @@ export const reaction: Mode<S, ReactionCfg> = {
         label: 'Wait for GO, then press',
         seeIt: false,
         delayMs: s.delayMs,
+        ...(s.sync ? { syncGo: true } : {}),
         maxMs: REACT_MAX_MS,
-        timeoutMs: s.delayMs + REACT_MAX_MS + START_GRACE_MS + 4000,
+        // a race waits up to 15 s for stragglers to get set before GO
+        timeoutMs: s.delayMs + REACT_MAX_MS + START_GRACE_MS + (s.sync ? 19000 : 4000),
       }));
   },
   submit(s, taskId, r: TaskResult) {

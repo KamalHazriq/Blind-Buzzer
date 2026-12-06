@@ -122,6 +122,12 @@ export class Room {
   private revealKey: string | null = null;
   private revealTimer: ReturnType<typeof setTimeout> | null = null;
   private live: Record<string, LiveClock> = {};
+  /** Reaction race: task ids the host has said GO for, and attempts waiting for it. */
+  private goSeen = new Set<string>();
+  private goWaiters = new Map<string, () => void>();
+  private goTimer: ReturnType<typeof setTimeout> | null = null;
+  private goFallback: ReturnType<typeof setTimeout> | null = null;
+  private goKey: string | null = null;
   private profile: { name: string; color: string };
   private resolveTimeoutMs: number;
 
@@ -293,6 +299,60 @@ export class Room {
     this.send({ t: 'setReady', ready });
   }
 
+  /** Reaction race: run cb when the host says GO for this task. Returns an unsubscribe. */
+  onGo(taskId: string, cb: () => void): () => void {
+    if (this.goSeen.has(taskId)) {
+      cb();
+      return () => {};
+    }
+    this.goWaiters.set(taskId, cb);
+    return () => this.goWaiters.delete(taskId);
+  }
+
+  private deliverGo(taskIds: string[]) {
+    for (const id of taskIds) {
+      this.goSeen.add(id);
+      const cb = this.goWaiters.get(id);
+      this.goWaiters.delete(id);
+      cb?.();
+    }
+  }
+
+  /**
+   * Host: once every player in the round has pressed SET, wait the round's random delay and say GO to all.
+   * If someone never gets set, GO comes anyway 15 s after the first player was set.
+   */
+  private maybeGo() {
+    if (!this.isHost || !this.mode || !this.gs || this.gs.phase !== 'play') return;
+    const tasks = (this.mode.tasks(this.gs) as Task[]).filter((t) => t.syncGo);
+    if (!tasks.length) return;
+    const key = `${this.state?.game?.gameNo}:${this.gs.round}`;
+    if (this.goKey === key && this.goTimer) return;
+    const fire = (delay: number) => {
+      this.goKey = key;
+      if (this.goFallback) clearTimeout(this.goFallback);
+      this.goFallback = null;
+      this.goTimer = setTimeout(() => {
+        const ids = (this.mode!.tasks(this.gs) as Task[]).filter((t) => t.syncGo).map((t) => t.id);
+        this.transport.send({ t: 'go', taskIds: ids });
+        this.deliverGo(ids);
+      }, delay);
+    };
+    const allSet = tasks.every((t) => this.live[t.pid]?.task === t.id);
+    if (allSet) return fire(tasks[0].delayMs ?? 2500);
+    if (!this.goFallback && tasks.some((t) => this.live[t.pid]?.task === t.id)) {
+      this.goFallback = setTimeout(() => fire(tasks[0].delayMs ?? 2500), 15000);
+    }
+  }
+
+  private resetGo() {
+    if (this.goTimer) clearTimeout(this.goTimer);
+    if (this.goFallback) clearTimeout(this.goFallback);
+    this.goTimer = this.goFallback = null;
+    this.goKey = null;
+    this.goSeen.clear();
+  }
+
   /** Tell the room my timer is running (shown on everyone's live clocks). */
   reportStart(taskId: string) {
     if (this.isHost) this.hostApply({ t: 'started', taskId }, this.playerId, null);
@@ -374,6 +434,7 @@ export class Room {
     this.submitted.clear();
     this.revealKey = null;
     this.live = {};
+    this.resetGo();
     s.status = 'playing';
     s.game = { gameNo: (s.game?.gameNo ?? 0) + 1, summary: mode.summary(this.gs), tasks: [] };
     this.event('gameStart');
@@ -386,7 +447,25 @@ export class Room {
     if (!this.isHost || !this.gs || !this.mode || this.gs.phase !== 'reveal') return;
     this.mode.next(this.gs);
     this.live = {};
+    this.resetGo();
     this.afterGameChange();
+  }
+
+  /** Host: one tap from the results to a new game with the same mode, settings and teams. Skips the ready check. */
+  rematch(): { ok: boolean; reason?: string } {
+    const s = this.state;
+    if (!this.isHost || !s || s.status !== 'finished') return { ok: false, reason: 'Only the host can start a rematch' };
+    s.status = 'lobby';
+    s.game = undefined;
+    this.gs = null;
+    this.mode = null;
+    for (const p of Object.values(s.players)) s.players[p.id] = { ...p, ready: true };
+    const why = this.canStart();
+    if (why.ok && this.start()) return { ok: true };
+    // could not start (someone left, a team is empty): fall back to the lobby
+    for (const p of Object.values(s.players)) s.players[p.id] = { ...p, ready: p.id === s.hostId };
+    this.commit();
+    return { ok: false, reason: why.reason };
   }
 
   playAgain() {
@@ -517,7 +596,8 @@ export class Room {
         if (!task || task.pid !== fromId) return;
         if (this.live[fromId]?.task === msg.taskId) return;
         this.live[fromId] = { task: msg.taskId, st: 'run' };
-        return this.afterGameChange();
+        this.afterGameChange();
+        return this.maybeGo();
       }
       case 'result': {
         if (s.status !== 'playing' || !this.mode || !this.gs) return;
@@ -745,6 +825,10 @@ export class Room {
       this.emit();
       return;
     }
+    if (msg.t === 'go') {
+      if (from === this.expectedHostPeer || !this.expectedHostPeer) this.deliverGo(msg.taskIds);
+      return;
+    }
     if (msg.t === 'reject') {
       this.onReject(msg.intent, msg.reason);
       return;
@@ -779,6 +863,8 @@ export class Room {
     const prevStatus = cur?.status;
     next.players = mergePlayers(cur?.players, next.players);
     this.state = next;
+    // a new reaction round reuses task ids, so forget old GOs between rounds
+    if (next.game?.summary.phase !== 'play') this.goSeen.clear();
 
     if (cur) {
       for (const id of Object.keys(next.players)) if (!prevIds.has(id) && id !== this.playerId) this.event('playerJoin', next.players[id].name);
@@ -787,6 +873,7 @@ export class Room {
       if (prevStatus !== 'playing' && next.status === 'playing') {
         this.submitted.clear();
         this.secrets = {};
+        this.goSeen.clear();
         this.event('gameStart');
       }
       if (prevStatus === 'playing' && next.status === 'finished') this.event('gameEnd');

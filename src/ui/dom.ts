@@ -140,3 +140,19 @@ export function segmented<T extends string>(label: string, options: { value: T; 
 export function avatar(name: string, colorHex: string, extraCls = '') {
   return h('span', { class: `avatar ${extraCls}`, style: { '--c': colorHex }, attrs: { 'aria-hidden': 'true' }, text: (name.trim()[0] ?? '?').toUpperCase() });
 }
+
+/** Number box for a custom target in seconds, like 7.77. Calls back on change with the cleaned value. */
+export function customTargetField(value: string | undefined, onChange: (v: string) => void, disabled = false) {
+  const input = h('input', {
+    class: 'custom-target',
+    attrs: { type: 'number', inputmode: 'decimal', min: '0.5', max: '60', step: '0.01', placeholder: '7.77', value: value ?? '', 'aria-label': 'Custom target in seconds', ...(disabled ? { disabled: true } : {}) },
+  });
+  input.addEventListener('change', () => {
+    const n = Number(input.value);
+    if (!Number.isFinite(n) || n <= 0) return;
+    const v = (Math.round(Math.max(0.5, Math.min(60, n)) * 100) / 100).toFixed(2);
+    input.value = v;
+    onChange(v);
+  });
+  return h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Custom target (seconds, 0.50 to 60.00)' }), input);
+}

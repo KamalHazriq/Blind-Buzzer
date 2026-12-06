@@ -72,6 +72,7 @@ export type HostMsg =
   | { t: 'snap'; state: LobbyState }
   | { t: 'reject'; intent: string; reason: RejectReason }
   | { t: 'secret'; taskId: string; fuseMs: number }
+  | { t: 'go'; taskIds: string[] }
   | { t: 'ping' };
 
 export type RejectReason = 'name-taken' | 'name-invalid' | 'color-taken' | 'full' | 'started' | 'not-in-room' | 'bad';
@@ -212,6 +213,7 @@ function parseTask(x: unknown): Task | null {
   if (typeof x.allowNumpad === 'boolean') t.allowNumpad = x.allowNumpad;
   const delay = num(x.delayMs, 0, 10_000);
   if (delay !== null) t.delayMs = delay;
+  if (x.syncGo === true) t.syncGo = true;
   return t;
 }
 
@@ -306,6 +308,11 @@ export function parseHostMsg(x: unknown): HostMsg | null {
       const fuseMs = num(x.fuseMs, 0, 60_000);
       if (!taskId || fuseMs === null) return null;
       return { t: 'secret', taskId, fuseMs };
+    }
+    case 'go': {
+      if (!Array.isArray(x.taskIds)) return null;
+      const taskIds = x.taskIds.slice(0, 16).filter((id): id is string => typeof id === 'string' && TASK_RE.test(id));
+      return { t: 'go', taskIds };
     }
     case 'ping':
       return { t: 'ping' };

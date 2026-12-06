@@ -1,10 +1,12 @@
 import { fmtSec } from '../core/score';
-import { fmtErrTotal, rankBy, standing, targetFromCfg, DIFFICULTY_OPTIONS, winnersOf } from './common';
+import { fmtErrTotal, rankBy, standing, targetFromCfg, cfgTarget, DIFFICULTY_OPTIONS, winnersOf } from './common';
 import { trInit, trNext, trSubmit, trTasks, type TRState } from './targetRounds';
 import type { Mode, Summary, TeamId } from './types';
 
 export interface ClosestCfg {
   target: string;
+  /** Seconds typed by the host when target is 'custom'. */
+  custom?: string;
   rounds: string;
 }
 
@@ -12,7 +14,7 @@ interface S extends TRState {
   cfg: ClosestCfg;
 }
 
-const pick = (s: TRState) => targetFromCfg(s, (s as S).cfg.target, 1, 10);
+const pick = (s: TRState) => targetFromCfg(s, cfgTarget((s as S).cfg), 1, 10);
 
 export const closest: Mode<S, ClosestCfg> = {
   id: 'closest',
@@ -30,7 +32,7 @@ export const closest: Mode<S, ClosestCfg> = {
   defaultConfig: () => ({ target: 'easy', rounds: '3' }),
   init(ctx) {
     const rounds = Math.max(1, Math.min(5, Number(ctx.cfg.rounds) || 3));
-    const s = trInit('closest', ctx, rounds, (st) => targetFromCfg(st, ctx.cfg.target, 1, 10)) as S;
+    const s = trInit('closest', ctx, rounds, (st) => targetFromCfg(st, cfgTarget(ctx.cfg), 1, 10)) as S;
     s.cfg = { ...ctx.cfg };
     return s;
   },

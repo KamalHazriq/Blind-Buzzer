@@ -55,6 +55,10 @@ export interface Settings {
   catCrowd: boolean;
   vibration: boolean;
   reducedMotion: 'auto' | 'on' | 'off';
+  /** Sound style for every effect. */
+  soundPack: 'arcade' | 'retro' | 'soft';
+  /** Timer display colour. 'player' uses each player's own colour. */
+  ledColor: 'player' | 'red' | 'green' | 'amber' | 'blue';
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -65,6 +69,8 @@ const DEFAULT_SETTINGS: Settings = {
   catCrowd: true,
   vibration: true,
   reducedMotion: 'auto',
+  soundPack: 'arcade',
+  ledColor: 'player',
 };
 
 export function getSettings(): Settings {

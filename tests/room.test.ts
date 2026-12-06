@@ -350,4 +350,65 @@ describe('online room', () => {
     expect(at.fuseMs).toBe(hostTask.fuseMs! - 500);
     expect(Object.keys(b.secrets).length).toBe(0);
   });
+
+  it('reaction race: GO reaches everyone once all are set', async () => {
+    const { host, addClient } = setup();
+    const a = await addClient('c1', 'Ana', 'sky');
+    a.setReady(true);
+    host.updateSettings({ mode: 'reaction', cfg: { rounds: '3', start: 'together' } });
+    await flush();
+    expect(host.start()).toBe(true);
+    await flush();
+    const ht = host.myTask()!;
+    const at = a.myTask()!;
+    expect(at.kind).toBe('react');
+    expect(at.syncGo).toBe(true);
+    const got: string[] = [];
+    host.onGo(ht.id, () => got.push('host'));
+    a.onGo(at.id, () => got.push('a'));
+    host.reportStart(ht.id);
+    await flush();
+    await new Promise((r) => setTimeout(r, (ht.delayMs ?? 0) + 100));
+    expect(got).toEqual([]); // Ana is not set yet, so no GO
+    a.reportStart(at.id);
+    await flush();
+    await new Promise((r) => setTimeout(r, (ht.delayMs ?? 0) + 100));
+    await flush();
+    expect(got.sort()).toEqual(['a', 'host']);
+  }, 15000);
+
+  it('rematch starts the same mode with the same teams in one tap', async () => {
+    const { host, addClient } = setup();
+    const a = await addClient('c1', 'Ana', 'sky');
+    const b = await addClient('c2', 'Bo', 'pink');
+    host.updateSettings({ mode: 'closest', teams: true, cfg: { target: 'custom', custom: '7.77', rounds: '1' } });
+    await flush();
+    a.chooseTeam('B');
+    b.chooseTeam('B');
+    await flush();
+    expect(host.state!.players.c1.team).toBe('B');
+    a.setReady(true);
+    b.setReady(true);
+    await flush();
+    expect(host.start()).toBe(true);
+    await flush();
+    for (let i = 0; i < 6 && host.state!.status === 'playing'; i++) {
+      for (const r of [host, a, b]) {
+        const t = r.myTask();
+        if (t) {
+          expect(t.targetMs).toBe(7770);
+          r.submitResult(t.id, { elapsedMs: 7700 });
+        }
+      }
+      await flush();
+      if (host.state!.game?.summary.phase === 'reveal') host.next();
+      await flush();
+    }
+    expect(host.state!.status).toBe('finished');
+    expect(host.rematch().ok).toBe(true);
+    await flush();
+    expect(a.state!.status).toBe('playing');
+    expect(a.state!.players.c1.team).toBe('B');
+    expect(a.state!.players.host.team).toBe('A');
+  });
 });
