@@ -7,6 +7,7 @@
 import { DEFAULTS } from '../config';
 import { fmtSec, fmtSigned, revealTier, scoreAttempt, type RevealTier } from '../core/score';
 import type { BoardView, Task, TaskResult } from '../modes/types';
+import { MIN_HOLD_MS } from '../modes/timebomb';
 import { play, startLoop, stopLoop } from '../sfx';
 import { announce, btn, h, reducedMotion } from './dom';
 
@@ -355,7 +356,7 @@ function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
     bz.disabled = true;
     return H.handle(() => {});
   }
-  status.textContent = 'Press and hold. Release to pass.';
+  status.textContent = 'Press and hold (at least 0.5 s). Release to pass.';
 
   const explode = () => {
     if (!holding) return;
@@ -375,10 +376,25 @@ function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
     startLoop('bombHoldLoop');
     boomTimer = setTimeout(explode, Math.max(0, fuse));
   };
+  let releasing = false;
   const up = (now: number) => {
-    if (!holding) return;
+    if (!holding || releasing) return;
     const held = Math.max(0, now - t0);
     if (held >= fuse) return explode();
+    if (held < MIN_HOLD_MS) {
+      // released too early: the fuse keeps burning until the 0.5 s minimum (it may still blow)
+      releasing = true;
+      status.textContent = 'Minimum hold is 0.5 s…';
+      setTimeout(() => {
+        if (!holding) return;
+        if (MIN_HOLD_MS >= fuse) return explode();
+        finishPass(MIN_HOLD_MS);
+      }, MIN_HOLD_MS - held);
+      return;
+    }
+    finishPass(held);
+  };
+  const finishPass = (held: number) => {
     holding = false;
     if (boomTimer) clearTimeout(boomTimer);
     stopLoop();

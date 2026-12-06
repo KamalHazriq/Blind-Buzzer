@@ -189,6 +189,19 @@ describe('modes', () => {
     expect(sum.winners).toEqual(['p0']);
   });
 
+  it('time bomb: a hold under 0.5 s still burns 0.5 s, and explodes if the fuse is shorter', () => {
+    const m = getMode('timebomb')!;
+    const s = m.init({ players: P(2), cfg: {}, seed: 2, teams: false, online: false });
+    const fuse = s.remainingMs;
+    m.submit(s, m.tasks(s)[0].id, { heldMs: 10 });
+    expect(s.remainingMs).toBe(fuse - 500);
+    expect(s.banked.p0).toBe(500);
+    s.remainingMs = 300;
+    m.submit(s, m.tasks(s)[0].id, { heldMs: 0 });
+    expect(s.phase).toBe('reveal');
+    expect(s.alive).toEqual(['p0']);
+  });
+
   it('fits gives reasons', () => {
     expect(fits(getMode('knockout')!, 'online', 2).reason).toBe('needs at least 3 players');
     expect(fits(getMode('knockout')!, 'online', 2, true).ok).toBe(true);
