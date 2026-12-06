@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import { APP_NAME } from './src/config.ts';
 
-const base = (globalThis as any).process?.env?.BASE_PATH || '/scratch-01/';
+const base = (globalThis as any).process?.env?.BASE_PATH || '/blind-buzzer/';
 
 /** Emits manifest.webmanifest and a service worker that precaches every built file. */
 function pwa(): Plugin {

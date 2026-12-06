@@ -5,6 +5,7 @@ import { setUnlockHandler } from './game/progress';
 import type { Room } from './net/room';
 import { online } from './net/session';
 import { play, unlockAudio } from './sfx';
+import { lastBuzzAt } from './ui/attempt';
 import { clear, toast } from './ui/dom';
 import { applyMotion } from './ui/motion';
 import { renderHome, renderLocalPlay, renderSetup } from './ui/screens/local';
@@ -69,6 +70,27 @@ function route() {
 
 window.addEventListener('hashchange', route);
 route();
+
+// Desktop: Space (or Enter) is the default key. During a round it is the buzzer (handled in attempt.ts);
+// otherwise it presses the screen's main action, marked with data-primary.
+const keyboardDevice = matchMedia('(hover: hover) and (pointer: fine)');
+const syncDevice = () => document.documentElement.classList.toggle('kbd', keyboardDevice.matches);
+syncDevice();
+keyboardDevice.addEventListener?.('change', syncDevice);
+window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code !== 'Space' && e.key !== ' ' && e.key !== 'Enter') return;
+  const t = e.target as HTMLElement | null;
+  // focused controls keep their own Space/Enter behaviour
+  if (t && t !== document.body && t.closest('button, a, input, select, textarea, summary, [contenteditable]')) return;
+  if (document.querySelector('.buzzer:not([disabled])')) return;
+  if (performance.now() - lastBuzzAt < 700) return; // a fast second press must not skip the result
+  const btns = [...document.querySelectorAll<HTMLButtonElement>('[data-primary]')].filter((b) => !b.disabled && b.offsetParent !== null);
+  const b = btns[btns.length - 1];
+  if (!b) return;
+  e.preventDefault();
+  b.click();
+});
 
 // first gesture unlocks audio
 const unlock = () => {

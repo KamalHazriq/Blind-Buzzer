@@ -9,7 +9,7 @@ import { stopTask } from '../../modes/common';
 import { play, SOUND_TESTS, type SfxCategory } from '../../sfx';
 import { outcomeEl, revealSound, runAttempt, type AttemptHandle } from '../attempt';
 import { applyMotion } from '../motion';
-import { btn, clear, h, navigate, segmented, shareOrCopy, toast } from '../dom';
+import { btn, clear, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
 
 const bar = (title: string) => h('header', { class: 'bar' }, btn('‹ Back', () => navigate('#/'), 'btn btn-ghost'), h('h1', { text: title }));
 
@@ -34,7 +34,7 @@ export function renderDaily(root: HTMLElement): () => void {
       h('p', { class: 'muted small', text: 'Same target for everyone today. One scored attempt.' }),
       h('p', { class: 'daily-stats', text: `Streak ${streak} · Longest ${st.longest} · Best ${st.best === null ? '–' : fmtSec(st.best) + ' s'}` })));
     if (!rec) {
-      main.appendChild(btn('Start my attempt', () => {
+      main.appendChild(primary(btn('Start my attempt', () => {
         clear(root);
         const stage = h('div', { class: 'stage' });
         root.appendChild(h('main', { class: 'screen play' }, h('header', { class: 'bar' }, h('div', { class: 'bar-title' }, h('b', { text: 'Daily Challenge' }), h('small', { text: key }))), stage));
@@ -47,9 +47,9 @@ export function renderDaily(root: HTMLElement): () => void {
           setTimeout(() => play('dailyComplete'), 1900);
           clear(stage);
           stage.appendChild(outcomeEl(o));
-          stage.appendChild(btn('See today’s card', draw, 'btn btn-primary btn-wide'));
+          stage.appendChild(primary(btn('See today’s card', draw, 'btn btn-primary btn-wide')));
         });
-      }, 'btn btn-primary btn-wide'));
+      }, 'btn btn-primary btn-wide')));
     } else {
       const countdown = h('p', { class: 'countdown', attrs: { 'aria-live': 'off' } });
       const tick = () => {
@@ -182,12 +182,12 @@ export function renderIntro(root: HTMLElement) {
         h('div', { class: 'intro-icon', text: c.icon, attrs: { 'aria-hidden': 'true' } }), h('h2', { text: c.title }), h('p', { text: c.text })),
       h('div', { class: 'dots', attrs: { 'aria-hidden': 'true' } }, ...cards.map((_, j) => h('i', { class: j === i ? 'on' : '' }))),
       i < cards.length - 1
-        ? btn('Next', () => { i++; draw(); }, 'btn btn-primary btn-wide')
-        : btn('Practice round', () => {
+        ? primary(btn('Next', () => { i++; draw(); }, 'btn btn-primary btn-wide'))
+        : primary(btn('Practice round', () => {
             saveSettings({ introDone: true });
             startLocalGame({ modeId: 'closest', players: [{ id: 'p0', name: 'You', color: 'lime' }], cfg: { target: '5', rounds: '1' }, teams: false });
             navigate('#/play');
-          }, 'btn btn-primary btn-wide'),
+          }, 'btn btn-primary btn-wide')),
       btn('Skip', () => { saveSettings({ introDone: true }); navigate('#/'); }, 'btn btn-ghost')));
   };
   draw();

@@ -14,7 +14,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/KamalHazriq/scratch-01.git"
+    "url": "git+https://github.com/KamalHazriq/blind-buzzer.git"
   },
   "license": "MIT",
   "dependencies": {

@@ -348,3 +348,15 @@ button.cell { cursor: pointer; }
 [data-motion='reduce'] *, [data-motion='reduce'] *::before, [data-motion='reduce'] *::after {
   animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important;
 }
+
+/* keyboard hints: only on devices with a fine pointer (desktop), where Space is the default key */
+.key-hint { display: none; }
+.kbd .buzzer { display: grid; place-content: center; gap: .4rem; }
+.kbd .buzzer .key-hint {
+  display: block; justify-self: center; font: 700 .8rem/1 system-ui, sans-serif; letter-spacing: .1em;
+  padding: .3rem .6rem; border-radius: 6px; border: 2px solid currentColor; opacity: .7;
+}
+.kbd [data-primary]:not([disabled])::after {
+  content: 'Space'; margin-left: .6rem; padding: .1rem .45rem; border-radius: 5px; border: 1.5px solid currentColor;
+  font-size: .72rem; font-weight: 700; letter-spacing: .06em; opacity: .65; vertical-align: middle;
+}
