@@ -13,7 +13,8 @@ export interface PartyCfg {
 const POOL: { id: ModeId; cfg: Record<string, string> }[] = [
   { id: 'closest', cfg: { target: 'medium', rounds: '1' } },
   { id: 'reaction', cfg: { rounds: '3', start: 'together' } },
-  { id: 'guess', cfg: { rounds: '1', numpad: 'on' } },
+  // players take turns pressing; everyone else guesses the same time
+  { id: 'guess', cfg: { how: 'turns', rounds: '1', numpad: 'on', maxs: '10' } },
   { id: 'build', cfg: { target: 'easy', segments: '2', rounds: '1', play: 'solo' } },
   { id: 'speedup', cfg: {} },
   { id: 'hotseat', cfg: { target: 'medium', laps: '1' } },

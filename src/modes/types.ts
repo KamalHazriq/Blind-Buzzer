@@ -52,6 +52,8 @@ export interface Task {
   syncGo?: boolean;
   /** Guess the Time: the clock stops itself after this long. */
   runMs?: number;
+  /** Guess the Time: the clock already ran (shared or someone else pressed); just guess. */
+  skipRun?: boolean;
 }
 
 export interface TaskResult {

@@ -367,4 +367,37 @@ describe('modes', () => {
     const sum = run(m, s, (t) => ({ elapsedMs: 1, guessMs: t.pid === 'p0' ? t.runMs! + 50 : t.runMs! + 900 }));
     expect(sum.winners).toEqual(['p0']);
   });
+
+  it('guess the time (auto): one secret time, the same for everyone', () => {
+    const m = getMode('guess')!;
+    const on: any = m.init({ players: P(3), cfg: { how: 'auto', rounds: '2', numpad: 'on', maxs: '10' }, seed: 4, teams: false, online: true });
+    const ts = m.tasks(on);
+    expect(new Set(ts.map((t) => t.runMs)).size).toBe(1);
+    // pass the phone: the clock runs once for the room, the others only guess
+    const loc: any = m.init({ players: P(3), cfg: { how: 'auto', rounds: '1', numpad: 'on' }, seed: 4, teams: false, online: false });
+    const lt = m.tasks(loc);
+    expect(lt[0].runMs).toBe(loc.runMs);
+    expect(lt.slice(1).every((t) => t.skipRun && t.runMs === undefined)).toBe(true);
+    m.submit(loc, lt[0].id, { elapsedMs: loc.runMs, guessMs: 1000 });
+    expect(m.tasks(loc).every((t) => t.skipRun)).toBe(true);
+  });
+
+  it('guess the time (turns): the presser rotates and everyone else guesses their time', () => {
+    const m = getMode('guess')!;
+    const s: any = m.init({ players: P(3), cfg: { how: 'turns', rounds: '1', numpad: 'on' }, seed: 2, teams: false, online: true });
+    expect(s.totalRounds).toBe(3);
+    const pressers: string[] = [];
+    const sum = run(m, s, (t) => {
+      if (t.id.endsWith(':press')) {
+        pressers.push(t.pid);
+        expect(t.kind).toBe('stop');
+        return { elapsedMs: 4321 };
+      }
+      expect(t.skipRun).toBe(true);
+      expect(t.pid).not.toBe(pressers[pressers.length - 1]);
+      return { guessMs: 4321 + (t.pid === 'p2' ? 10 : 800) };
+    });
+    expect(pressers).toEqual(['p0', 'p1', 'p2']);
+    expect(sum.winners).toEqual(['p2']);
+  });
 });

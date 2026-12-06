@@ -283,10 +283,17 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
 
   play('roundIntro');
   bz.focus({ preventScroll: true });
+  const shared = isGuess && (task.skipRun || autoRun !== null);
+  if (isGuess && task.skipRun) {
+    // the clock already ran for everyone: straight to the guess
+    state = 'stopped';
+    face.classList.add('stopped');
+    showGuess(0, false);
+  }
 
   function showGuess(actualMs: number, auto: boolean) {
     const maxG = Math.max(5, Math.round(task.maxMs / 1000));
-    status.textContent = autoRun !== null ? 'Buzz! It stopped. How long did it run?' : auto ? `Time ran out at ${maxG} s` : 'How long did it run?';
+    status.textContent = task.skipRun ? 'Your guess?' : autoRun !== null ? 'Buzz! It stopped. How long did it run?' : auto ? `Time ran out at ${maxG} s` : 'How long did it run?';
     const mid = Math.round(maxG / 2);
     const out = h('output', { class: 'guess-out', text: `${mid}.0 s`, attrs: { for: 'guess-slider' } });
     const slider = h('input', { attrs: { id: 'guess-slider', type: 'range', min: '0', max: String(maxG), step: '0.1', value: String(mid), 'aria-label': 'Your guess in seconds' } });
@@ -308,6 +315,11 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
       const g = mode === 'pad' ? Number(num.value) : Number(slider.value);
       const guessMs = Math.max(0, Math.min(maxG, Number.isFinite(g) ? g : 0)) * 1000;
       const err = (guessMs - actualMs) / 1000;
+      // shared time: the answer stays secret until everyone has guessed
+      if (shared) {
+        H.finish({ result: { guessMs, ...(autoRun !== null ? { elapsedMs: actualMs } : {}) }, headline: 'Locked in', sub: `You guessed ${fmtSec(guessMs / 1000)} s · wait for the reveal`, tier: null, perfect: false });
+        return;
+      }
       H.finish({
         result: auto ? { elapsedMs: actualMs, guessMs, miss: false } : { elapsedMs: actualMs, guessMs },
         headline: fmtSigned(err),
