@@ -1,5 +1,5 @@
 import { fmtSec } from '../core/score';
-import { baseState, COUNTDOWN_MS, player, randTargetMs, rankBy, standing } from './common';
+import { baseState, START_GRACE_MS, player, randTargetMs, rankBy, standing } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
 
 interface S extends BaseState {
@@ -62,7 +62,7 @@ export const timebomb: Mode<S, Record<string, never>> = {
       maxMs: s.remainingMs,
       fuseMs: s.remainingMs,
       bankedMs: s.banked[pid],
-      timeoutMs: s.remainingMs + 30000 + COUNTDOWN_MS,
+      timeoutMs: s.remainingMs + 30000 + START_GRACE_MS,
     }];
   },
   drop(s, pid) {

@@ -281,11 +281,13 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
   let lastSettingsKey = '';
   let lastProfileKey = '';
 
-  root.appendChild(h('main', { class: 'screen lobby' },
+  root.appendChild(h('main', { class: 'screen lobby wide' },
     h('header', { class: 'bar' }, btn('Leave', () => { if (confirm('Leave this room?')) { online.close(); navigate('#/'); } }, 'btn btn-ghost'), h('h1', { text: 'Lobby' })),
     banner, head,
-    h('section', { class: 'card' }, h('h2', { text: 'Players' }), list),
-    profileBox, settingsBox, sessionBox, footer));
+    h('div', { class: 'two-col' },
+      h('div', { class: 'col' }, h('section', { class: 'card' }, h('h2', { text: 'Players' }), list), profileBox),
+      h('div', { class: 'col' }, settingsBox, sessionBox)),
+    footer));
 
   const shareRow = (c: string) => h('section', { class: 'card share' },
     h('button', { class: 'big-code', attrs: { type: 'button', 'aria-label': `Room code ${c.split('').join(' ')}. Tap to copy.` }, text: c, on: { click: () => { play('copySuccess'); copyText(c, 'Code copied'); } } }),
@@ -422,7 +424,8 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
   let stageKey = '';
   let handle: AttemptHandle | null = null;
   let recordedGame = -1;
-  root.appendChild(h('main', { class: 'screen play online-game' }, banner, head, top, stage, side));
+  root.appendChild(h('main', { class: 'screen play online-game wide' }, banner, head,
+    h('div', { class: 'game-grid' }, h('div', { class: 'game-main' }, top, stage), h('aside', { class: 'game-side', attrs: { 'aria-label': 'Standings' } }, side))));
 
   const draw = () => {
     if (room.hostLeft) return hostLeft(root, room);
@@ -549,7 +552,7 @@ export function renderResults(root: HTMLElement, code: string): () => void {
     const sum = s.game?.summary;
     const winners = sum?.winners.map((id) => s.players[id]?.name ?? '?') ?? [];
     const headline = sum?.headline ?? (sum?.winnerTeam ? `${TEAM_INFO[sum.winnerTeam].name} wins!` : winners.length === 1 ? `${winners[0]} wins!` : winners.length ? `Tie: ${winners.join(' & ')}` : 'Game over');
-    root.appendChild(h('main', { class: 'screen results' },
+    root.appendChild(h('main', { class: 'screen results wide' },
       connBanner(room),
       h('section', { class: 'final' }, h('p', { class: 'final-kicker', text: sum?.title ?? 'Results' }), h('h2', { class: 'final-head', text: headline })),
       sum ? boardSummaryEl(sum) : null,

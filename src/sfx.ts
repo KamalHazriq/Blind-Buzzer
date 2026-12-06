@@ -318,6 +318,6 @@ export function stopLoop() {
 
 export const SOUND_TESTS: Record<SfxCategory, SfxEvent[]> = {
   ui: ['uiClick', 'playerJoin', 'copySuccess', 'crownChange'],
-  game: ['countdownBeep', 'buzzPress', 'revealPerfect', 'revealMiss', 'bombExplode', 'gameWinFanfare'],
+  game: ['go', 'buzzPress', 'revealPerfect', 'revealMiss', 'bombExplode', 'gameWinFanfare'],
   crowd: ['crowdCheer', 'crowdGroan'],
 };

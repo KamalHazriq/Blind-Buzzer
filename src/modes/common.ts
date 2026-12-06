@@ -2,7 +2,8 @@ import { mulberry32Step, shuffle } from '../core/rng';
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
 import type { BaseState, ModeContext, ModeId, PlayerRef, RevealRow, StandingRow, Task, TaskResult, TeamId } from './types';
 
-export const COUNTDOWN_MS = 3000;
+/** Players start their own timer, so the host waits this long for the first press. */
+export const START_GRACE_MS = 30000;
 export const SLACK_MS = 4000;
 
 export function baseState(modeId: ModeId, ctx: ModeContext<unknown>): BaseState {
@@ -81,7 +82,7 @@ export function stopTask(id: string, pid: string, targetMs: number, label?: stri
     targetMs,
     seeIt,
     maxMs: targetMs * 2,
-    timeoutMs: targetMs * 2 + 5000 + COUNTDOWN_MS + SLACK_MS,
+    timeoutMs: targetMs * 2 + 5000 + START_GRACE_MS + SLACK_MS,
   };
 }
 

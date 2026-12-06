@@ -13,7 +13,6 @@ import { announce, btn, h, reducedMotion } from './dom';
 
 export interface AttemptOptions {
   seeItMs: number;
-  countdown?: boolean;
   board?: BoardView;
 }
 
@@ -115,16 +114,16 @@ export function outcomeForStop(targetMs: number | undefined, elapsedMs: number, 
 
 function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: boolean): AttemptHandle {
   const { face, digits } = clockFace();
-  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: 'Get ready' });
-  const bz = buzzer(isGuess ? 'STOP' : 'STOP');
-  bz.disabled = true;
+  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: 'Press START when you are ready' });
+  const bz = buzzer('START');
   const label = h('p', { class: 'target-label', text: task.label });
   const el = h('section', { class: 'attempt', attrs: { 'aria-label': 'Timer' } }, label, face, status, bz);
   root.appendChild(el);
 
   const showDigits = task.seeIt && opts.seeItMs > 0 && !isGuess;
   if (!showDigits) face.classList.add('hidden');
-  let state: 'countdown' | 'running' | 'stopped' = 'countdown';
+  /** No countdown: the player's own press starts the clock, the next press stops it. */
+  let state: 'armed' | 'running' | 'stopped' = 'armed';
   let t0 = 0;
   let raf = 0;
   let hiddenDone = !showDigits;
@@ -157,18 +156,26 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     H.finish(outcomeForStop(task.targetMs, elapsed, auto));
   };
 
+  // a stop within this many ms of the start is treated as an accidental double press
+  const DOUBLE_PRESS_MS = 150;
+  const press = (now: number) => {
+    if (state === 'armed') begin(now);
+    else if (state === 'running' && now - t0 >= DOUBLE_PRESS_MS) stop(now, false);
+  };
   const onPointer = (e: PointerEvent) => {
     const now = performance.now(); // capture first
     if (e.button !== undefined && e.button > 0) return;
     e.preventDefault();
-    stop(now, false);
+    press(now);
   };
   const onKey = (e: KeyboardEvent) => {
     if (!isTrigger(e)) return;
     const now = performance.now();
-    if (state !== 'running') return;
+    if (state === 'stopped') return;
+    const t = e.target as HTMLElement | null;
+    if (t && t !== bz && t.closest('input, textarea, select')) return;
     e.preventDefault();
-    stop(now, false);
+    press(now);
   };
   const onVis = () => {
     if (state === 'running' && performance.now() - t0 >= task.maxMs) stop(performance.now(), true);
@@ -200,11 +207,12 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     raf = requestAnimationFrame(draw);
   };
 
-  const begin = () => {
+  const begin = (now: number) => {
     state = 'running';
-    t0 = performance.now();
-    bz.disabled = false;
-    bz.focus({ preventScroll: true });
+    t0 = now;
+    setBuzzerLabel(bz, 'STOP');
+    bz.classList.add('live-run');
+    face.classList.add('running');
     play('go');
     status.textContent = showDigits ? 'Watch it…' : 'Running. Stop by feel';
     if (!showDigits) startLoop('runningLoop');
@@ -212,20 +220,8 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     raf = requestAnimationFrame(draw);
   };
 
-  if (opts.countdown === false) begin();
-  else {
-    play('roundIntro');
-    const steps = [3, 2, 1];
-    steps.forEach((n, i) =>
-      timers.push(
-        setTimeout(() => {
-          status.textContent = String(n);
-          play('countdownBeep');
-        }, 300 + i * 900),
-      ),
-    );
-    timers.push(setTimeout(begin, 300 + steps.length * 900));
-  }
+  play('roundIntro');
+  bz.focus({ preventScroll: true });
 
   function showGuess(actualMs: number, auto: boolean) {
     status.textContent = auto ? 'Time ran out at 20 s' : 'How long did it run?';

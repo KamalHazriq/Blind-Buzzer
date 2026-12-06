@@ -34,7 +34,7 @@ export interface Task {
   seeIt: boolean;
   /** Auto stop (counts as a miss) after this many ms of running. */
   maxMs: number;
-  /** Host gives up waiting after this long (plus countdown). Missing result counts as a miss. */
+  /** Host gives up waiting after this long (plus time to press start). Missing result counts as a miss. */
   timeoutMs: number;
   segments?: number;
   /** Private: remaining fuse. Never sent in the public view. */

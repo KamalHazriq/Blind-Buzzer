@@ -56,7 +56,6 @@ export interface Settings {
   vibration: boolean;
   seeItMs: number; // 0, 1000, 2000, 3000
   reducedMotion: 'auto' | 'on' | 'off';
-  introDone: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -68,7 +67,6 @@ const DEFAULT_SETTINGS: Settings = {
   vibration: true,
   seeItMs: 2000,
   reducedMotion: 'auto',
-  introDone: false,
 };
 
 export function getSettings(): Settings {
