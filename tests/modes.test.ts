@@ -189,17 +189,24 @@ describe('modes', () => {
     expect(sum.winners).toEqual(['p0']);
   });
 
-  it('time bomb: a hold under 0.5 s still burns 0.5 s, and explodes if the fuse is shorter', () => {
+  it('time bomb: any hold length counts, even a quick tap', () => {
     const m = getMode('timebomb')!;
     const s = m.init({ players: P(2), cfg: {}, seed: 2, teams: false, online: false });
     const fuse = s.remainingMs;
     m.submit(s, m.tasks(s)[0].id, { heldMs: 10 });
-    expect(s.remainingMs).toBe(fuse - 500);
-    expect(s.banked.p0).toBe(500);
-    s.remainingMs = 300;
-    m.submit(s, m.tasks(s)[0].id, { heldMs: 0 });
-    expect(s.phase).toBe('reveal');
-    expect(s.alive).toEqual(['p0']);
+    expect(s.remainingMs).toBe(fuse - 10);
+    expect(s.banked.p0).toBe(10);
+  });
+
+  it('reaction: fastest average wins, a false start costs 1 s', () => {
+    const m = getMode('reaction')!;
+    const s: any = m.init({ players: P(2), cfg: { rounds: '3' }, seed: 4, teams: false, online: true });
+    const ts = m.tasks(s);
+    expect(ts[0].kind).toBe('react');
+    expect(ts[0].delayMs).toBe(ts[1].delayMs);
+    const sum = run(m, s, (t) => (t.pid === 'p0' ? { elapsedMs: 230 } : s.round === 1 ? { miss: true } : { elapsedMs: 180 }));
+    expect(sum.winners).toEqual(['p0']);
+    expect(s.total.p1).toBe(1000 + 180 + 180);
   });
 
   it('fits gives reasons', () => {

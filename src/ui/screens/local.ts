@@ -36,7 +36,7 @@ export function renderHome(root: HTMLElement) {
         h('div', { class: 'hero-copy' },
           h('p', { class: 'eyebrow', text: 'A game of inner time' }),
           h('h1', { class: 'logo', text: APP_NAME }),
-          h('p', { class: 'tagline', text: 'Watch the clock. Lose the digits. Stop it by feel.' }),
+          h('p', { class: 'tagline', text: 'Start the clock blind. Stop it by feel. Closest wins.' }),
           h('div', { class: 'hero-ctas' },
             FEATURES.online ? btn('Play online with friends', () => navigate('#/online'), 'btn btn-primary') : null,
             btn('Quick solo round', () => navigate('#/setup/closest'), 'btn'))),

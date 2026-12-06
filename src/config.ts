@@ -1,5 +1,5 @@
 /** Rename the game here. Used by the page title, manifest and share texts. */
-export const APP_NAME = 'Gut Clock';
+export const APP_NAME = 'Buzzer Game Online';
 export const APP_ID = 'gut-clock-v1';
 
 /** Everything is free. Flags exist so a feature can be switched off in one place. */

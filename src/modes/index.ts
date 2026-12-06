@@ -4,12 +4,13 @@ import { guess } from './guess';
 import { knockout } from './knockout';
 import { ladder } from './ladder';
 import { match } from './match';
+import { reaction } from './reaction';
 import { survival } from './survival';
 import { tictactoe } from './tictactoe';
 import { timebomb } from './timebomb';
 import type { Mode, ModeId, PlayContext, Task, TaskResult } from './types';
 
-export const MODES: Mode[] = [tictactoe, closest, survival, knockout, guess, match, build, timebomb, ladder];
+export const MODES: Mode[] = [tictactoe, closest, survival, knockout, guess, match, build, timebomb, ladder, reaction];
 
 export const getMode = (id: string): Mode | undefined => MODES.find((m) => m.id === id);
 

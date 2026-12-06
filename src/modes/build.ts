@@ -107,7 +107,7 @@ export const build: Mode<S, BuildCfg> = {
   solo: true,
   local: [1, 6],
   online: [2, 8],
-  teams: false,
+  teams: true,
   fields: [
     { key: 'target', label: 'Difficulty', options: DIFFICULTY_OPTIONS },
     { key: 'segments', label: 'Segments', options: ['2', '3', '4', '5'].map((v) => ({ value: v, label: v })) },
@@ -132,7 +132,8 @@ export const build: Mode<S, BuildCfg> = {
     s.totalErr = Object.fromEntries(s.players.map((p) => [p.id, 0]));
     // tag teams need at least two players; players are dealt round-robin in seat order
     const want = Math.min(Number(ctx.cfg.play) || 1, s.players.length);
-    s.groups = want > 1 ? Array.from({ length: want }, (_, i) => s.players.filter((_, j) => j % want === i).map((p) => p.id)) : [];
+    const chosen = (['A', 'B'] as const).map((t) => s.players.filter((p) => p.team === t).map((p) => p.id)).filter((g) => g.length);
+    s.groups = ctx.teams && chosen.length === 2 ? chosen : want > 1 ? Array.from({ length: want }, (_, i) => s.players.filter((_, j) => j % want === i).map((p) => p.id)) : [];
     s.groupErr = s.groups.map(() => 0);
     startRound(s);
     return s;

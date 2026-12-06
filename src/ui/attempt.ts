@@ -7,7 +7,7 @@
 import { DEFAULTS } from '../config';
 import { fmtLed, fmtSec, fmtSigned, revealTier, scoreAttempt, TIERS, type RevealTier } from '../core/score';
 import type { BoardView, Task, TaskResult } from '../modes/types';
-import { MIN_HOLD_MS } from '../modes/timebomb';
+import { FALSE_START_MS, REACT_MAX_MS, reactTier } from '../modes/reaction';
 import { DIFFICULTY_HINT, type Difficulty } from '../modes/common';
 import { play, startLoop, stopLoop } from '../sfx';
 import { announce, btn, h, reducedMotion } from './dom';
@@ -90,6 +90,8 @@ export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions):
       return holdAttempt(root, task, opts.onStart);
     case 'pick':
       return pickAttempt(root, task, opts.board);
+    case 'react':
+      return reactAttempt(root, task, opts.onStart);
     default:
       return stopLike(root, task, opts, false);
   }
@@ -270,6 +272,88 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
   return H.handle(() => {});
 }
 
+// ------------------------------------------------------------------ reaction
+
+function reactAttempt(root: HTMLElement, task: Task, onStart?: () => void): AttemptHandle {
+  const { face, digits } = ledPanel();
+  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: 'Press once to get set' });
+  const bz = buzzer('SET');
+  bz.classList.add('hold');
+  const el = h('section', { class: 'attempt react' }, h('p', { class: 'target-label', text: task.label }), face, status, bz);
+  root.appendChild(el);
+  let state: 'idle' | 'waiting' | 'go' | 'done' = 'idle';
+  let goAt = 0;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  const cleanup = () => {
+    timers.forEach(clearTimeout);
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const H = makeHandle(el, cleanup);
+
+  const finish = (ms: number, miss: boolean, why: string) => {
+    state = 'done';
+    markBuzz();
+    bz.disabled = true;
+    face.classList.remove('running');
+    face.classList.add('stopped');
+    digits.textContent = miss ? '--:--:--' : fmtLed(ms);
+    const tier = reactTier(ms, miss);
+    H.finish({
+      result: miss ? { miss: true } : { elapsedMs: ms },
+      headline: miss ? why : `${Math.round(ms)} ms`,
+      sub: miss ? `Counts as ${FALSE_START_MS} ms` : `${(ms / 1000).toFixed(3)} s from GO to press`,
+      tier,
+      perfect: tier === 'perfect',
+    });
+  };
+  const go = () => {
+    if (state !== 'waiting') return;
+    state = 'go';
+    bz.classList.remove('hold', 'live-run');
+    setBuzzerLabel(bz, 'GO!');
+    face.classList.add('go');
+    status.textContent = 'GO! Press now';
+    play('go');
+    // measure from the frame GO is drawn, not from when it was queued
+    requestAnimationFrame(() => (goAt = performance.now()));
+    timers.push(setTimeout(() => state === 'go' && finish(REACT_MAX_MS, true, 'Too slow'), REACT_MAX_MS + 50));
+  };
+  const press = (now: number) => {
+    if (state === 'idle') {
+      state = 'waiting';
+      onStart?.();
+      bz.classList.remove('hold');
+      bz.classList.add('live-run');
+      setBuzzerLabel(bz, 'WAIT');
+      face.classList.add('running');
+      status.textContent = 'Wait for GO…';
+      play('uiClick');
+      timers.push(setTimeout(go, task.delayMs ?? 2500));
+    } else if (state === 'waiting') {
+      play('error');
+      finish(FALSE_START_MS, true, 'FALSE START');
+    } else if (state === 'go') {
+      finish(Math.max(0, now - (goAt || now)), false, '');
+    }
+  };
+  bz.addEventListener('pointerdown', (e) => {
+    const now = performance.now();
+    if (e.button !== undefined && e.button > 0) return;
+    e.preventDefault();
+    press(now);
+  });
+  const onKey = (e: KeyboardEvent) => {
+    if (!isTrigger(e)) return;
+    const now = performance.now();
+    if (state === 'done') return;
+    e.preventDefault();
+    press(now);
+  };
+  document.addEventListener('keydown', onKey, true);
+  bz.focus({ preventScroll: true });
+  return H.handle(() => {});
+}
+
 // ------------------------------------------------------------------ build
 
 function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void): AttemptHandle {
@@ -375,7 +459,7 @@ function holdAttempt(root: HTMLElement, task: Task, onStart?: () => void): Attem
     bz.disabled = true;
     return H.handle(() => {});
   }
-  status.textContent = 'Press and hold (at least 0.5 s). Release to pass.';
+  status.textContent = 'Press and hold. Release to pass.';
 
   const explode = () => {
     if (!holding) return;
@@ -397,22 +481,10 @@ function holdAttempt(root: HTMLElement, task: Task, onStart?: () => void): Attem
     startLoop('bombHoldLoop');
     boomTimer = setTimeout(explode, Math.max(0, fuse));
   };
-  let releasing = false;
   const up = (now: number) => {
-    if (!holding || releasing) return;
+    if (!holding) return;
     const held = Math.max(0, now - t0);
     if (held >= fuse) return explode();
-    if (held < MIN_HOLD_MS) {
-      // released too early: the fuse keeps burning until the 0.5 s minimum (it may still blow)
-      releasing = true;
-      status.textContent = 'Minimum hold is 0.5 s…';
-      setTimeout(() => {
-        if (!holding) return;
-        if (MIN_HOLD_MS >= fuse) return explode();
-        finishPass(MIN_HOLD_MS);
-      }, MIN_HOLD_MS - held);
-      return;
-    }
     finishPass(held);
   };
   const finishPass = (held: number) => {

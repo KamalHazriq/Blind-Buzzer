@@ -3,7 +3,7 @@ import { normaliseCode } from '../../core/rng';
 import { getLastColor, getLastName, getPlayerId, setLastColor, setLastName } from '../../core/storage';
 import { recordAttempt, recordGame } from '../../game/progress';
 import { fits, getMode, MODES } from '../../modes';
-import type { Summary, Task } from '../../modes/types';
+import type { Summary, Task, TeamId } from '../../modes/types';
 import { REJECT_TEXT, type LobbyPlayer, type LobbyState } from '../../net/protocol';
 import { crownHolders, sortedPlayers, validateProfile, type Room } from '../../net/room';
 import { online } from '../../net/session';
@@ -268,6 +268,29 @@ function playerCard(p: LobbyPlayer, s: LobbyState, room: Room, crowns: string[])
   );
 }
 
+/** Pick a side. Everyone can join a team themselves; the host can also move anyone by tapping them. */
+function teamsCard(s: LobbyState, room: Room) {
+  const ps = sortedPlayers(s).filter((p) => p.connected);
+  const me = room.me();
+  const col = (t: TeamId) => {
+    const info = TEAM_INFO[t];
+    const members = ps.filter((p) => p.team === t);
+    return h('div', { class: `team-col team-${t}`, style: { '--c': info.hex } },
+      h('div', { class: 'team-col-head' }, h('b', { text: `${info.mark} ${info.name}` }), h('span', { class: 'team-count', text: String(members.length) })),
+      h('ul', { class: 'team-members' }, ...members.map((p) =>
+        h('li', {}, room.isHost && p.id !== room.playerId
+          ? btn(p.name, () => room.setTeam(p.id, t === 'A' ? 'B' : 'A'), 'team-chip', 'uiToggle', { 'aria-label': `Move ${p.name} to the other team`, title: 'Tap to move' })
+          : h('span', { class: `team-chip${p.id === room.playerId ? ' me' : ''}`, text: p.id === room.playerId ? `${p.name} (you)` : p.name }))),
+        members.length ? null : h('li', { class: 'muted small', text: 'Nobody yet' })),
+      me?.team === t
+        ? h('p', { class: 'muted small center', text: 'You are here' })
+        : btn(`Join ${info.name}`, () => room.chooseTeam(t), 'btn small btn-wide', 'uiToggle'));
+  };
+  return h('section', { class: 'card' }, h('h2', { text: 'Choose your team' }),
+    h('div', { class: 'team-cols' }, col('A'), col('B')),
+    h('p', { class: 'muted small', text: room.isHost ? 'Any split works, even 1 v 4. Tap a name to move that player.' : 'Any split works, even 1 v 4.' }));
+}
+
 export function renderLobby(root: HTMLElement, code: string): () => void {
   const room = guard(code, 'lobby');
   if (!room) return () => {};
@@ -277,6 +300,7 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
   const head = h('div');
   const settingsBox = h('div');
   const profileBox = h('div');
+  const teamsBox = h('div');
   const footer = h('div', { class: 'sticky-cta' });
   const sessionBox = h('div');
   let lastSettingsKey = '';
@@ -286,7 +310,7 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
     h('header', { class: 'bar' }, btn('Leave', () => { if (confirm('Leave this room?')) { online.close(); navigate('#/'); } }, 'btn btn-ghost'), h('h1', { text: 'Lobby' })),
     banner, head,
     h('div', { class: 'two-col' },
-      h('div', { class: 'col' }, h('section', { class: 'card' }, h('h2', { text: 'Players' }), list), profileBox),
+      h('div', { class: 'col' }, h('section', { class: 'card' }, h('h2', { text: 'Players' }), list), teamsBox, profileBox),
       h('div', { class: 'col' }, settingsBox, sessionBox)),
     footer));
 
@@ -349,6 +373,9 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
         h('div', { class: 'field' }, h('span', { class: 'field-label', text: 'Color' }), colorPicker(me.color, taken, (c) => { setLastColor(c); room.setColor(c); }))));
     }
 
+    clear(teamsBox);
+    if (s.settings.teams) teamsBox.appendChild(teamsCard(s, room));
+
     // settings (host edits, others see)
     const count = Object.values(s.players).filter((p) => p.connected).length;
     const sKey = JSON.stringify([s.settings, count, room.isHost, Object.values(s.players).map((p) => [p.id, p.name])]);
@@ -395,7 +422,7 @@ function settingsCard(room: Room, s: LobbyState, count: number) {
     ? h('div', {},
         segmented('Teams', [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }], s.settings.teams ? 'on' : 'off', (v) => room.updateSettings({ teams: v === 'on' })),
         s.settings.teams ? h('div', { class: 'row' }, btn('Even split', () => room.teamPreset('even'), 'btn small'), btn('Random split', () => room.teamPreset('random'), 'btn small')) : null,
-        s.settings.teams ? h('p', { class: 'muted small', text: 'Tap a player’s team to move them. Uneven teams play as repeated 1v1 duels.' }) : null)
+        s.settings.teams ? h('p', { class: 'muted small', text: 'Players pick a side in “Choose your team”. Uneven teams (like 1 v 4) play as repeated 1v1 duels.' }) : null)
     : null;
   let tttPick: HTMLElement | null = null;
   if (mode.id === 'tictactoe' && !s.settings.teams && count > 2) {

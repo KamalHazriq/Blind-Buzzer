@@ -14,9 +14,6 @@ interface S extends BaseState {
   lastPass?: { pid: string; heldMs: number };
 }
 
-/** Every turn burns at least this much fuse, so tap-and-release is never free. */
-export const MIN_HOLD_MS = 500;
-
 const newFuse = (s: S) => randTargetMs(s, 8, 20);
 const activePid = (s: S) => s.alive[s.turnIdx % s.alive.length];
 
@@ -57,7 +54,7 @@ export const timebomb: Mode<S, Record<string, never>> = {
       id: `${s.round}:${s.turnNo}`,
       pid,
       kind: 'hold',
-      label: 'Hold to bank seconds (min 0.5 s), release to pass',
+      label: 'Hold to bank seconds, release to pass',
       seeIt: false,
       maxMs: s.remainingMs,
       fuseMs: s.remainingMs,
@@ -73,7 +70,7 @@ export const timebomb: Mode<S, Record<string, never>> = {
   submit(s, taskId, r) {
     const task = timebomb.tasks(s).find((t) => t.id === taskId);
     if (!task) return;
-    const held = Math.max(MIN_HOLD_MS, Math.min(s.remainingMs, Number(r.heldMs) || 0));
+    const held = Math.max(0, Math.min(s.remainingMs, Number(r.heldMs) || 0));
     const boom = !!r.exploded || !!r.miss || held >= s.remainingMs;
     if (boom) {
       explode(s, task.pid);

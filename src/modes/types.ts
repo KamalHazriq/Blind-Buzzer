@@ -9,7 +9,8 @@ export type ModeId =
   | 'build'
   | 'tictactoe'
   | 'timebomb'
-  | 'ladder';
+  | 'ladder'
+  | 'reaction';
 
 export type TeamId = 'A' | 'B';
 
@@ -20,7 +21,7 @@ export interface PlayerRef {
   team?: TeamId;
 }
 
-export type TaskKind = 'stop' | 'guess' | 'build' | 'hold' | 'pick';
+export type TaskKind = 'stop' | 'guess' | 'build' | 'hold' | 'pick' | 'react';
 
 /** One thing one player must do right now. Same shape in solo, pass-the-phone and online. */
 export interface Task {
@@ -42,6 +43,8 @@ export interface Task {
   bankedMs?: number;
   cells?: number[];
   allowNumpad?: boolean;
+  /** Reaction: wait between getting set and GO. */
+  delayMs?: number;
 }
 
 export interface TaskResult {

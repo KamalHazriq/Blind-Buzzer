@@ -1,4 +1,4 @@
-# Gut Clock
+# Buzzer Game Online
 
 A free blind-timer party game. A green timer counts up, the digits vanish, and you stop it by feel.
 Play solo, pass-the-phone (2 to 6), or online with up to 8 friends through a room code or share link.
