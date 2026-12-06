@@ -330,6 +330,12 @@ export class Room {
     this.commit();
   }
 
+  /** Any player: join a team (lobby, teams on). Uneven splits like 1v4 are fine. */
+  chooseTeam(team: TeamId) {
+    if (this.isHost) return this.hostApply({ t: 'setTeam', team }, this.playerId, null);
+    this.send({ t: 'setTeam', team });
+  }
+
   setTeam(pid: string, team: TeamId) {
     const s = this.state;
     if (!this.isHost || !s || s.status !== 'lobby' || !s.players[pid]) return;
@@ -493,6 +499,11 @@ export class Room {
         const v = validateProfile(s, fromId, me.name, msg.color);
         if (v.color) return peer ? this.reject(peer, 'setColor', 'color-taken') : this.event('error', REJECT_TEXT['color-taken']);
         s.players[fromId] = { ...me, color: msg.color };
+        return this.commit();
+      }
+      case 'setTeam': {
+        if (s.status !== 'lobby' || !s.settings.teams || me.team === msg.team) return;
+        s.players[fromId] = { ...me, team: msg.team };
         return this.commit();
       }
       case 'setReady': {

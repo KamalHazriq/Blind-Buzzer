@@ -11,7 +11,7 @@ function pwa(): Plugin {
     generateBundle(_opts, bundle) {
       const manifest = {
         name: APP_NAME,
-        short_name: APP_NAME,
+        short_name: 'Buzzer Game',
         description: 'Watch the timer, lose the digits, stop it by feel.',
         start_url: './',
         scope: './',

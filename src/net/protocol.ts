@@ -62,6 +62,7 @@ export type ClientMsg =
   | { t: 'setName'; name: string }
   | { t: 'setColor'; color: string }
   | { t: 'setReady'; ready: boolean }
+  | { t: 'setTeam'; team: TeamId }
   | { t: 'result'; taskId: string; result: TaskResult }
   | { t: 'started'; taskId: string }
   | { t: 'ping' }
@@ -146,6 +147,8 @@ export function parseClientMsg(x: unknown): ClientMsg | null {
     }
     case 'setReady':
       return typeof x.ready === 'boolean' ? { t: 'setReady', ready: x.ready } : null;
+    case 'setTeam':
+      return x.team === 'A' || x.team === 'B' ? { t: 'setTeam', team: x.team } : null;
     case 'result': {
       const taskId = str(x.taskId, 48);
       const result = parseResult(x.result);
@@ -189,7 +192,7 @@ function parseTask(x: unknown): Task | null {
   const id = str(x.id, 48);
   const pid = str(x.pid, 64);
   const kind = x.kind;
-  if (!id || !pid || !['stop', 'guess', 'build', 'hold', 'pick'].includes(kind as string)) return null;
+  if (!id || !pid || !['stop', 'guess', 'build', 'hold', 'pick', 'react'].includes(kind as string)) return null;
   const t: Task = {
     id,
     pid,
@@ -207,6 +210,8 @@ function parseTask(x: unknown): Task | null {
   if (banked !== null) t.bankedMs = banked;
   if (Array.isArray(x.cells)) t.cells = x.cells.filter((c) => Number.isInteger(c) && (c as number) >= 0 && (c as number) <= 8).slice(0, 9) as number[];
   if (typeof x.allowNumpad === 'boolean') t.allowNumpad = x.allowNumpad;
+  const delay = num(x.delayMs, 0, 10_000);
+  if (delay !== null) t.delayMs = delay;
   return t;
 }
 
