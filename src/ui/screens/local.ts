@@ -7,7 +7,7 @@ import { fits, getMode, MODES } from '../../modes';
 import type { PlayerRef, Task, TeamId } from '../../modes/types';
 import { play } from '../../sfx';
 import { outcomeEl, revealSound, runAttempt, type AttemptHandle } from '../attempt';
-import { announce, avatar, btn, clear, h, navigate, segmented } from '../dom';
+import { announce, avatar, btn, clear, h, navigate, primary, segmented } from '../dom';
 import { bombEl, boardSummaryEl, modeCard, modePicker, revealEl, standingsEl } from '../views';
 
 // ------------------------------------------------------------------ home
@@ -154,12 +154,12 @@ export function renderSetup(root: HTMLElement, modeId: string) {
         })),
         h('div', { class: 'sticky-cta' },
           !f.ok ? h('p', { class: 'warn', text: `${mode.title} ${f.reason}` }) : !teamsOk ? h('p', { class: 'warn', text: 'Both teams need at least one player' }) : null,
-          btn('Start', () => {
+          primary(btn('Start', () => {
             const ps: PlayerRef[] = d.names.map((name, i) => ({ id: `p${i}`, name, color: COLORS[i].id, ...(teams ? { team: d.teamOf[i] } : {}) }));
             startLocalGame({ modeId: mode.id, players: ps, cfg, teams });
             play('startCountdown');
             navigate('#/play');
-          }, 'btn btn-primary btn-wide', null, { disabled: !f.ok || !teamsOk }),
+          }, 'btn btn-primary btn-wide', null, { disabled: !f.ok || !teamsOk })),
         ),
       ),
     );
@@ -212,10 +212,10 @@ export function renderLocalPlay(root: HTMLElement): () => void {
         h('h2', { text: `Pass to ${name}` }),
         p.team ? h('p', { class: `team-tag team-${p.team}`, text: TEAM_INFO[p.team].name }) : null,
         h('p', { class: 'muted', text: 'No peeking at the last result.' }),
-        btn(`I'm ${name}, ready`, () => {
+        primary(btn(`I'm ${name}, ready`, () => {
           g.lastActor = t.pid;
           showAttempt(t);
-        }, 'btn btn-primary btn-wide')),
+        }, 'btn btn-primary btn-wide'))),
     );
     announce(`Pass the phone to ${name}`);
   };
@@ -238,7 +238,7 @@ export function renderLocalPlay(root: HTMLElement): () => void {
       stage.appendChild(outcomeEl(o, g.solo ? undefined : nameOf(t.pid)));
       const nextT: Task | undefined = g.mode.tasks(g.state)[0];
       const passing = !g.solo && g.state.phase === 'play' && nextT && nextT.pid !== t.pid;
-      stage.appendChild(btn(passing ? 'Hide and pass' : 'Continue', step, 'btn btn-primary btn-wide'));
+      stage.appendChild(primary(btn(passing ? 'Hide and pass' : 'Continue', step, 'btn btn-primary btn-wide')));
     });
   };
 
@@ -254,11 +254,11 @@ export function renderLocalPlay(root: HTMLElement): () => void {
       revealEl(sum),
       bombEl(sum),
       g.solo ? null : standingsEl(sum),
-      btn(last ? 'See results' : 'Next round', () => {
+      primary(btn(last ? 'See results' : 'Next round', () => {
         g.mode.next(g.state);
         g.lastActor = null;
         step();
-      }, 'btn btn-primary btn-wide'),
+      }, 'btn btn-primary btn-wide')),
     );
     const best = sum.reveal?.rows[0];
     if (sum.modeId === 'knockout' && sum.reveal?.rows.some((r) => r.tag === 'Eliminated')) play('eliminated');
@@ -283,11 +283,11 @@ export function renderLocalPlay(root: HTMLElement): () => void {
       boardSummaryEl(sum),
       standingsEl(sum),
       h('div', { class: 'row' },
-        btn('Rematch', () => {
+        primary(btn('Rematch', () => {
           startLocalGame(g.setup);
           navigate('#/play');
           renderAgain();
-        }, 'btn btn-primary'),
+        }, 'btn btn-primary')),
         btn('Change setup', () => navigate(`#/setup/${g.setup.modeId}`), 'btn'),
         btn('Home', () => navigate('#/'), 'btn btn-ghost')),
     );

@@ -104,6 +104,12 @@ export async function shareOrCopy(text: string, title: string, url?: string) {
   await copyText(url ? `${text}\n${url}` : text, 'Copied to clipboard');
 }
 
+/** Mark the screen's main action: on a keyboard device, Space (or Enter) triggers it. */
+export function primary<T extends HTMLElement>(el: T): T {
+  el.dataset.primary = '';
+  return el;
+}
+
 export function navigate(hash: string) {
   if (location.hash !== hash) location.hash = hash;
 }

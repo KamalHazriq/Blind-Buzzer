@@ -32,6 +32,10 @@ export interface AttemptHandle {
   cancel(): void;
 }
 
+/** Time of the last buzzer press, so a quick second Space cannot skip the result screen. */
+export let lastBuzzAt = -Infinity;
+const markBuzz = () => (lastBuzzAt = performance.now());
+
 const isTrigger = (e: KeyboardEvent) => (e.code === 'Space' || e.key === ' ' || e.key === 'Enter') && !e.repeat;
 
 /** Shared clock face: ring + digits. Digits fade but keep their box, so no layout shift. */
@@ -43,7 +47,14 @@ function clockFace() {
 }
 
 function buzzer(label: string) {
-  return h('button', { class: 'buzzer', text: label, attrs: { type: 'button', 'aria-label': label } });
+  const b = h('button', { class: 'buzzer', attrs: { type: 'button', 'aria-label': `${label} (or press Space)` } });
+  setBuzzerLabel(b, label);
+  return b;
+}
+
+/** Label plus a "Space" key hint that only shows on keyboard devices (see CSS). */
+function setBuzzerLabel(b: HTMLButtonElement, label: string) {
+  b.replaceChildren(h('span', { text: label }), h('kbd', { class: 'key-hint', text: 'Space', attrs: { 'aria-hidden': 'true' } }));
 }
 
 export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHandle {
@@ -132,6 +143,7 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
   const stop = (now: number, auto: boolean) => {
     if (state !== 'running') return;
     state = 'stopped';
+    markBuzz();
     const elapsed = auto ? task.maxMs : Math.max(0, now - t0);
     cancelAnimationFrame(raf);
     stopLoop();
@@ -278,7 +290,7 @@ function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
     if (!running) {
       running = true;
       t0 = now;
-      bz.textContent = 'STOP';
+      setBuzzerLabel(bz, 'STOP');
       bz.classList.add('live');
       face.classList.add('running');
       play('go');
@@ -288,6 +300,7 @@ function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
     }
     const seg = Math.max(0, now - t0);
     running = false;
+    markBuzz();
     segs.push(seg);
     total += seg;
     stopLoop();
@@ -311,7 +324,7 @@ function buildAttempt(root: HTMLElement, task: Task): AttemptHandle {
       });
       return;
     }
-    bz.textContent = 'START';
+    setBuzzerLabel(bz, 'START');
     status.textContent = `Segment ${segs.length + 1} of ${n}: tap START`;
   };
   bz.addEventListener('pointerdown', (e) => {
@@ -361,6 +374,7 @@ function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
   const explode = () => {
     if (!holding) return;
     holding = false;
+    markBuzz();
     bomb.classList.add('boom');
     play('bombExplode');
     stopLoop();
@@ -371,7 +385,7 @@ function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
     holding = true;
     t0 = now;
     bz.classList.add('live');
-    bz.textContent = 'HOLDING';
+    setBuzzerLabel(bz, 'HOLDING');
     bomb.classList.add('lit');
     startLoop('bombHoldLoop');
     boomTimer = setTimeout(explode, Math.max(0, fuse));
@@ -396,6 +410,7 @@ function holdAttempt(root: HTMLElement, task: Task): AttemptHandle {
   };
   const finishPass = (held: number) => {
     holding = false;
+    markBuzz();
     if (boomTimer) clearTimeout(boomTimer);
     stopLoop();
     play('bombPass');

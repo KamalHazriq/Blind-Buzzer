@@ -9,7 +9,7 @@ import { crownHolders, sortedPlayers, validateProfile, type Room } from '../../n
 import { online } from '../../net/session';
 import { play } from '../../sfx';
 import { outcomeEl, revealSound, runAttempt, type AttemptHandle } from '../attempt';
-import { announce, append, avatar, btn, clear, copyText, h, navigate, segmented, shareOrCopy, toast } from '../dom';
+import { announce, append, avatar, btn, clear, copyText, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
 import { bombEl, boardSummaryEl, modeCard, revealEl, standingsEl } from '../views';
 
 export const joinLink = (code: string) => `${new URL(import.meta.env.BASE_URL, location.origin).href}#/join?code=${code}`;
@@ -362,10 +362,10 @@ export function renderLobby(root: HTMLElement, code: string): () => void {
     if (room.isHost) {
       const cs = room.canStart();
       append(footer, [cs.ok ? null : h('p', { class: 'warn small', text: cs.reason ?? '' }),
-        btn('Start game', () => { if (room.start()) play('startCountdown'); }, 'btn btn-primary btn-wide', 'uiClick', { disabled: !cs.ok })]);
+        primary(btn('Start game', () => { if (room.start()) play('startCountdown'); }, 'btn btn-primary btn-wide', 'uiClick', { disabled: !cs.ok }))]);
     } else {
       const ready = !!me?.ready;
-      footer.append(btn(ready ? '✓ Ready (tap to undo)' : "I'm ready", () => { room.setReady(!ready); play(ready ? 'readyOff' : 'readyOn'); }, `btn btn-wide ${ready ? '' : 'btn-primary'}`, null, { 'aria-pressed': ready ? 'true' : 'false' }),
+      footer.append(primary(btn(ready ? '✓ Ready (tap to undo)' : "I'm ready", () => { room.setReady(!ready); play(ready ? 'readyOff' : 'readyOn'); }, `btn btn-wide ${ready ? '' : 'btn-primary'}`, null, { 'aria-pressed': ready ? 'true' : 'false' })),
         h('p', { class: 'muted small center', text: 'The host picks the mode and starts.' }));
     }
   };
@@ -465,7 +465,7 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
     if (sum.phase === 'reveal') {
       stage.appendChild(revealEl(sum));
       revealCue(sum, room.playerId);
-      if (room.isHost) stage.appendChild(btn('Next', () => room.next(), 'btn btn-primary btn-wide'));
+      if (room.isHost) stage.appendChild(primary(btn('Next', () => room.next(), 'btn btn-primary btn-wide')));
       else stage.appendChild(h('p', { class: 'muted center', text: 'Next round starts soon…' }));
       return;
     }
@@ -556,7 +556,7 @@ export function renderResults(root: HTMLElement, code: string): () => void {
       sum ? standingsEl(sum, { crowns: crownHolders(s), me: room.playerId }) : null,
       sessionBoard(s),
       h('div', { class: 'sticky-cta' },
-        room.isHost ? btn('Play again', () => room.playAgain(), 'btn btn-primary btn-wide') : h('p', { class: 'muted center', text: 'Waiting for the host to start another round…' }),
+        room.isHost ? primary(btn('Play again', () => room.playAgain(), 'btn btn-primary btn-wide')) : h('p', { class: 'muted center', text: 'Waiting for the host to start another round…' }),
         btn('Leave room', () => { online.close(); navigate('#/'); }, 'btn btn-ghost btn-wide'))));
     if (!played && sum) {
       played = true;

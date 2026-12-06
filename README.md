@@ -24,7 +24,7 @@ Rename the game in one place: `APP_NAME` in `src/config.ts`.
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173/scratch-01/
+npm run dev      # http://localhost:5173/blind-buzzer/
 npm test         # vitest: scoring, every mode, online room with a fake transport
 npm run build    # typecheck + production build into dist/
 npm run icons    # re-render PNG icons from public/icon.svg (needs Playwright)
