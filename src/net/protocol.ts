@@ -226,6 +226,7 @@ function parseTask(x: unknown): Task | null {
   if (x.syncGo === true) t.syncGo = true;
   const run = num(x.runMs, 0, 120_000);
   if (run !== null) t.runMs = run;
+  if (x.skipRun === true) t.skipRun = true;
   return t;
 }
 

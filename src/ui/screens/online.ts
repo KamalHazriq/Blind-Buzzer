@@ -505,6 +505,7 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
     side.appendChild(standingsEl(sum, { crowns: crownHolders(s), me: room.playerId }));
 
     const task = room.myTask();
+    if (sum.modeId === 'guess' || sum.modeId === 'party') pressCue(g, room.playerId);
     const key = sum.phase === 'reveal' ? `reveal:${sum.roundLabel}:${sum.reveal?.title}:${sum.reveal?.note}` : task ? `task:${task.id}:${task.fuseMs ?? ''}` : `wait:${g.tasks.map((t) => t.id).join(',')}`;
     clear(arena);
     const live = liveClocksEl(s, room.playerId);
@@ -573,6 +574,22 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
  * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a steady lamp;
  * times appear for everyone at the reveal, so nobody gets a cue from another player's stop.
  */
+/** Guess the Time, taking turns: sound when the presser starts and stops, so everyone can time it. */
+let pressSeen: string | null = null;
+function pressCue(g: NonNullable<LobbyState['game']>, me: string) {
+  const press = g.tasks.find((t) => t.id.endsWith(':press'));
+  if (press && press.pid !== me) {
+    const lv = g.live?.[press.pid];
+    if (lv?.task === press.id && lv.st === 'run' && pressSeen !== press.id) {
+      pressSeen = press.id;
+      play('go');
+    }
+  } else if (pressSeen && !g.tasks.some((t) => t.id === pressSeen)) {
+    pressSeen = null;
+    play('buzzPress');
+  }
+}
+
 function liveClocksEl(s: LobbyState, me: string) {
   const g = s.game;
   if (!g) return null;
@@ -626,6 +643,12 @@ export function tvToggle() {
 
 function waitingEl(s: LobbyState, tasks: Task[]) {
   const names = tasks.map((t) => s.players[t.pid]?.name ?? '?');
+  const press = tasks.find((t) => t.id.endsWith(':press'));
+  if (press) {
+    const running = s.game?.live?.[press.pid]?.task === press.id && s.game.live[press.pid].st === 'run';
+    const who = s.players[press.pid]?.name ?? '?';
+    return h('p', { class: 'waiting center', attrs: { 'aria-live': 'polite' }, text: running ? `${who} started the clock. Count in your head until it buzzes!` : `${who} is about to press START. Get ready to count.` });
+  }
   return h('p', { class: 'waiting muted center', attrs: { 'aria-live': 'polite' }, text: names.length ? `Waiting for ${[...new Set(names)].join(', ')}…` : 'Waiting…' });
 }
 
