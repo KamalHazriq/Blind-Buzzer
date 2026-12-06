@@ -13,7 +13,6 @@ export const FEATURES = {
 
 export const DEFAULTS = {
   seeItMs: 2000,
-  countdownMs: 3000,
   perfectMs: 10,
   maxPlayersOnline: 8,
   maxPlayersLocal: 6,

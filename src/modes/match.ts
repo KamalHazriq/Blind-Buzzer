@@ -1,5 +1,5 @@
 import { fmtSec } from '../core/score';
-import { baseState, COUNTDOWN_MS, rand, cs, evalStop, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, stopRow, winnersOf, type StopEval } from './common';
+import { baseState, START_GRACE_MS, rand, cs, evalStop, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, stopRow, winnersOf, type StopEval } from './common';
 import type { BaseState, Mode, RevealRow, Summary, Task } from './types';
 
 const SET_MAX_MS = 30000;
@@ -46,7 +46,7 @@ export const match: Mode<S, Record<string, never>> = {
     if (s.stage === 'set') {
       const id = `${s.round}:set`;
       if (s.results[id]) return [];
-      return [{ id, pid: setId, kind: 'stop', label: 'Lock a secret time: stop whenever you like', seeIt: false, maxMs: SET_MAX_MS, timeoutMs: SET_MAX_MS + COUNTDOWN_MS + 8000 }];
+      return [{ id, pid: setId, kind: 'stop', label: 'Lock a secret time: stop whenever you like', seeIt: false, maxMs: SET_MAX_MS, timeoutMs: SET_MAX_MS + START_GRACE_MS + 8000 }];
     }
     return s.players
       .filter((p) => p.id !== setId && !s.results[`${s.round}:${p.id}`])
@@ -57,7 +57,7 @@ export const match: Mode<S, Record<string, never>> = {
         label: `Match ${player(s, setId).name}'s locked time`,
         seeIt: false,
         maxMs: MATCH_CLIENT_MAX_MS,
-        timeoutMs: s.lockedMs * 2 + 5000 + COUNTDOWN_MS + 4000,
+        timeoutMs: s.lockedMs * 2 + 5000 + START_GRACE_MS + 4000,
       }));
   },
   submit(s, taskId, r) {

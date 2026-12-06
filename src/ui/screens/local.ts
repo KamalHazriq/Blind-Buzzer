@@ -31,20 +31,18 @@ export function renderHome(root: HTMLElement) {
   root.appendChild(
     h(
       'main',
-      { class: 'screen home' },
-      h('header', { class: 'hero' }, h('h1', { class: 'logo', text: APP_NAME }), h('p', { class: 'tagline', text: 'Watch it. Lose it. Stop it by feel.' })),
-      daily,
-      FEATURES.online ? btn('Play online with friends', () => navigate('#/online'), 'btn btn-primary btn-wide') : null,
-      featured,
-      h('div', { class: 'mode-grid' }, ...MODES.filter((m) => m.id !== 'tictactoe').map((m) => modeCard(m, 'local', 2, false, false, () => navigate(`#/setup/${m.id}`), false, false))),
-      h(
-        'nav',
-        { class: 'footer-nav', attrs: { 'aria-label': 'More' } },
-        h('a', { attrs: { href: '#/stats' }, text: 'Stats' }),
-        FEATURES.achievements ? h('a', { attrs: { href: '#/achievements' }, text: 'Achievements' }) : null,
-        h('a', { attrs: { href: '#/settings' }, text: 'Settings' }),
-        h('a', { attrs: { href: '#/intro' }, text: 'How to play' }),
-      ),
+      { class: 'screen home wide' },
+      h('section', { class: 'hero' },
+        h('div', { class: 'hero-copy' },
+          h('p', { class: 'eyebrow', text: 'A game of inner time' }),
+          h('h1', { class: 'logo', text: APP_NAME }),
+          h('p', { class: 'tagline', text: 'Watch the clock. Lose the digits. Stop it by feel.' }),
+          h('div', { class: 'hero-ctas' },
+            FEATURES.online ? btn('Play online with friends', () => navigate('#/online'), 'btn btn-primary') : null,
+            btn('Quick solo round', () => navigate('#/setup/closest'), 'btn'))),
+        daily),
+      h('div', { class: 'section-head' }, h('h2', { text: 'Game modes' }), h('p', { class: 'muted small', text: 'Solo, pass the phone, or online with up to 8 friends' })),
+      h('div', { class: 'mode-grid' }, featured, ...MODES.filter((m) => m.id !== 'tictactoe').map((m) => modeCard(m, 'local', 2, false, false, () => navigate(`#/setup/${m.id}`), false, false))),
     ),
   );
 }

@@ -1,6 +1,5 @@
 import './styles.css';
 import { APP_NAME } from './config';
-import { getSettings } from './core/storage';
 import { setUnlockHandler } from './game/progress';
 import type { Room } from './net/room';
 import { online } from './net/session';
@@ -9,14 +8,51 @@ import { lastBuzzAt } from './ui/attempt';
 import { clear, toast } from './ui/dom';
 import { applyMotion } from './ui/motion';
 import { renderHome, renderLocalPlay, renderSetup } from './ui/screens/local';
-import { renderAchievements, renderDaily, renderIntro, renderSettings, renderStats } from './ui/screens/misc';
+import { renderAchievements, renderDaily, renderSettings, renderStats } from './ui/screens/misc';
 import { renderJoin, renderLobby, renderOnlineEntry, renderOnlineGame, renderResults } from './ui/screens/online';
 
 document.title = APP_NAME;
 applyMotion();
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', applyMotion);
 
-const app = document.getElementById('app')!;
+const shell = document.getElementById('app')!;
+const NAV: [string, string, string][] = [
+  ['', 'Play', '▶'],
+  ['daily', 'Daily', '◷'],
+  ['online', 'Online', '◎'],
+  ['stats', 'Stats', '▤'],
+  ['achievements', 'Awards', '★'],
+  ['settings', 'Settings', '⚙'],
+];
+const nav = document.createElement('header');
+nav.className = 'topnav';
+const brand = document.createElement('a');
+brand.className = 'brand';
+brand.href = '#/';
+const dot = document.createElement('span');
+dot.className = 'brand-dot';
+dot.setAttribute('aria-hidden', 'true');
+brand.append(dot, document.createTextNode(APP_NAME));
+const links = document.createElement('nav');
+links.className = 'navlinks';
+links.setAttribute('aria-label', 'Main');
+for (const [path, label, icon] of NAV) {
+  const a = document.createElement('a');
+  a.href = `#/${path}`;
+  a.dataset.path = path;
+  const i = document.createElement('span');
+  i.className = 'nav-icon';
+  i.setAttribute('aria-hidden', 'true');
+  i.textContent = icon;
+  a.append(i, document.createTextNode(label));
+  links.appendChild(a);
+}
+nav.append(brand, links);
+const app = document.createElement('div');
+app.id = 'view';
+shell.append(nav, app);
+// in-game screens hide the nav so nothing distracts from the buzzer
+const IN_GAME = new Set(['play', 'game', 'join', 'lobby', 'results']);
 let cleanup: (() => void) | void = undefined;
 
 function route() {
@@ -29,9 +65,11 @@ function route() {
   const parts = path.split('/').filter(Boolean);
   const [a, b] = parts;
   window.scrollTo(0, 0);
+  nav.hidden = IN_GAME.has(a ?? '');
+  const section = a === 'setup' ? '' : a ?? '';
+  links.querySelectorAll('a').forEach((l) => (l.dataset.path === section ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current')));
   switch (a) {
     case undefined:
-      if (!getSettings().introDone) return renderIntro(app);
       return renderHome(app);
     case 'setup':
       return renderSetup(app, b ?? 'closest');
@@ -47,8 +85,6 @@ function route() {
       return renderAchievements(app);
     case 'settings':
       return renderSettings(app);
-    case 'intro':
-      return renderIntro(app);
     case 'online':
       return renderOnlineEntry(app);
     case 'join':

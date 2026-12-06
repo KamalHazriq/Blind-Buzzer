@@ -1,5 +1,5 @@
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
-import { baseState, COUNTDOWN_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, targetFromCfg, winnersOf } from './common';
+import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, targetFromCfg, winnersOf } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
 
 export interface BuildCfg {
@@ -68,7 +68,7 @@ export const build: Mode<S, BuildCfg> = {
         seeIt: false,
         segments: s.segments,
         maxMs: s.targetMs * 2,
-        timeoutMs: s.targetMs * 2 + 10000 * s.segments + COUNTDOWN_MS,
+        timeoutMs: s.targetMs * 2 + 10000 * s.segments + START_GRACE_MS,
       }));
   },
   submit(s, taskId, r) {

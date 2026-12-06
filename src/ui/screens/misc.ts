@@ -2,7 +2,6 @@ import { APP_NAME } from '../../config';
 import { fmtSec, fmtSigned } from '../../core/score';
 import { getSettings, saveSettings, storage, type Settings } from '../../core/storage';
 import { closenessRow, currentStreak, dailyTargetMs, getDaily, msToNextUtcMidnight, recordDaily, shareText, todayRec, utcKey } from '../../game/daily';
-import { startLocalGame } from '../../game/local';
 import { ACHIEVEMENTS, getStats, getUnlocked, recordAttempt } from '../../game/progress';
 import { MODES } from '../../modes';
 import { stopTask } from '../../modes/common';
@@ -91,7 +90,7 @@ export function renderStats(root: HTMLElement) {
   const late = s.bias.slice(6).reduce((a, b) => a + b, 0);
   const hist = h('div', { class: 'hist', attrs: { role: 'img', 'aria-label': `Bias: ${early} early, ${s.bias[5]} on time, ${late} late` } },
     ...s.bias.map((v, i) => h('div', { class: `hbar${i < 5 ? ' early' : i > 5 ? ' late' : ' zero'}` }, h('i', { style: { height: `${(v / max) * 100}%` } }), h('small', { text: labels[i] }))));
-  root.appendChild(h('main', { class: 'screen stats' }, bar('Stats'),
+  root.appendChild(h('main', { class: 'screen stats wide' }, bar('Stats'),
     h('section', { class: 'card tiles' },
       tile('Attempts', String(s.attempts)),
       tile('Perfect hits', String(s.perfects)),
@@ -152,7 +151,6 @@ export function renderSettings(root: HTMLElement) {
         h('p', { class: 'muted small', text: 'How long the digits stay visible before they hide.' }),
         segmented('Reduced motion', [{ value: 'auto', label: 'System' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], s.reducedMotion, (v) => set({ reducedMotion: v as Settings['reducedMotion'] }))),
       h('section', { class: 'card' }, h('h2', { text: 'Data' }),
-        btn('Replay intro', () => { saveSettings({ introDone: false }); navigate('#/intro'); }, 'btn'),
         btn('Reset all data', () => {
           if (confirm('Delete all stats, streaks, achievements and settings on this device?') && confirm('Really? This cannot be undone.')) {
             storage.clearAll();
@@ -164,32 +162,3 @@ export function renderSettings(root: HTMLElement) {
   };
   draw();
 }
-
-// ------------------------------------------------------------------ intro
-
-export function renderIntro(root: HTMLElement) {
-  const cards = [
-    { icon: '👀', title: 'Watch', text: 'A green timer counts up. Watch it for a moment and feel the rhythm.' },
-    { icon: '🙈', title: 'Hide', text: 'The digits vanish. A soft ring keeps pulsing, but it tells you nothing about time.' },
-    { icon: '✋', title: 'Stop by feel', text: 'Tap the buzzer (or press Space) when you think the target is reached. 0.00 is perfect.' },
-  ];
-  let i = 0;
-  const draw = () => {
-    clear(root);
-    const c = cards[i];
-    root.appendChild(h('main', { class: 'screen intro' },
-      h('div', { class: 'intro-card', attrs: { role: 'group', 'aria-roledescription': 'slide', 'aria-label': `${i + 1} of ${cards.length}` } },
-        h('div', { class: 'intro-icon', text: c.icon, attrs: { 'aria-hidden': 'true' } }), h('h2', { text: c.title }), h('p', { text: c.text })),
-      h('div', { class: 'dots', attrs: { 'aria-hidden': 'true' } }, ...cards.map((_, j) => h('i', { class: j === i ? 'on' : '' }))),
-      i < cards.length - 1
-        ? primary(btn('Next', () => { i++; draw(); }, 'btn btn-primary btn-wide'))
-        : primary(btn('Practice round', () => {
-            saveSettings({ introDone: true });
-            startLocalGame({ modeId: 'closest', players: [{ id: 'p0', name: 'You', color: 'lime' }], cfg: { target: '5', rounds: '1' }, teams: false });
-            navigate('#/play');
-          }, 'btn btn-primary btn-wide')),
-      btn('Skip', () => { saveSettings({ introDone: true }); navigate('#/'); }, 'btn btn-ghost')));
-  };
-  draw();
-}
-

@@ -1,5 +1,5 @@
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
-import { baseState, COUNTDOWN_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, winnersOf } from './common';
+import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, winnersOf } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
 
 export interface GuessCfg {
@@ -53,7 +53,7 @@ export const guess: Mode<S, GuessCfg> = {
         label: 'Stop whenever you like, then guess the time',
         seeIt: false,
         maxMs: MAX_MS,
-        timeoutMs: MAX_MS + 30000 + COUNTDOWN_MS,
+        timeoutMs: MAX_MS + 30000 + START_GRACE_MS,
         allowNumpad: !s.online || s.cfg.numpad !== 'off',
       }));
   },
