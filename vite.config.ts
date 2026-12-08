@@ -70,6 +70,8 @@ self.addEventListener('fetch', (e) => {
 export default defineConfig({
   base,
   plugins: [pwa()],
+  // shown in Settings so two devices can check they run the same version
+  define: { __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')) },
   build: { target: 'es2020', sourcemap: false },
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
 } as any);

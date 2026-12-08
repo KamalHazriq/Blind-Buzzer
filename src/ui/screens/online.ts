@@ -21,7 +21,17 @@ function spinner(text: string) {
   return h('div', { class: 'spinner-box', attrs: { role: 'status' } }, h('div', { class: 'spinner', attrs: { 'aria-hidden': 'true' } }), h('p', { text }));
 }
 
+/** Shown when the host's game is a different version: snapshots cannot be read, so it would look like a dead connection. */
+function mismatchNotice(room: Room) {
+  if (!room.versionMismatch) return null;
+  return h('div', { class: 'conn-banner conn-error', attrs: { role: 'alert' } },
+    h('span', { text: 'This room is on a different version of the game.' }),
+    h('small', { text: 'Refresh this page to update. If it still fails, the host should refresh too, then everyone rejoins.' }),
+    btn('Refresh', () => location.reload(), 'btn small'));
+}
+
 function connBanner(room: Room) {
+  if (room.versionMismatch) return mismatchNotice(room);
   if (room.conn === 'connected' || room.hostLeft) return null;
   const text = {
     connecting: 'Connecting…',
@@ -140,6 +150,7 @@ export function renderJoin(root: HTMLElement, rawCode: string): () => void {
       navigate(`#/lobby/${code}`);
       return;
     }
+    if (room.versionMismatch && room.joinStatus !== 'form') return;
     if (room.joinStatus === 'resolving') return body.appendChild(spinner(`Looking for room ${code}…`));
     if (room.joinStatus === 'notfound') {
       body.append(

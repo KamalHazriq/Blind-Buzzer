@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeNetwork, flush } from '../src/net/fakeTransport';
 import { crownHolders, mergePlayers, Room, validateProfile } from '../src/net/room';
-import { parseClientMsg, parseSnapshot } from '../src/net/protocol';
+import { parseClientMsg, parseHostMsg, parseSnapshot } from '../src/net/protocol';
 import { probeCreate } from '../src/net/session';
 import type { Task } from '../src/modes/types';
 
@@ -344,6 +344,25 @@ describe('online room', () => {
     host.submitResult(host.myTask()!.id, { segmentsMs: Array(10).fill(3100) });
     await flush();
     expect(host.state!.game!.summary.reveal!.rows[0].pid).toBe('c1');
+  });
+
+  it('a host on another version shows as a version mismatch, not a dead room', async () => {
+    const { host, addClient } = setup();
+    const a = await addClient('c1', 'Ana', 'sky');
+    expect(a.versionMismatch).toBe(false);
+    // what an older host sends when it is set to a mode this version no longer has
+    const old = JSON.parse(JSON.stringify(host.state));
+    old.settings.mode = 'timebomb';
+    old.version += 1;
+    const raw = { t: 'snap', state: old };
+    expect(parseHostMsg(raw)).toEqual({ t: 'mismatch', mode: 'timebomb' });
+    (a as any).onMessage(raw, (a as any).expectedHostPeer);
+    expect(a.versionMismatch).toBe(true);
+    // a readable snapshot clears it again
+    host.updateSettings({ mode: 'ladder' });
+    await flush();
+    expect(a.versionMismatch).toBe(false);
+    expect(a.state!.settings.mode).toBe('ladder');
   });
 
   it('reaction race: GO reaches everyone once all are set', async () => {
