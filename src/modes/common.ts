@@ -230,3 +230,42 @@ export function winnersOf(rows: { id: string; rank: number }[]): string[] {
 }
 
 export const otherTeam = (t: TeamId): TeamId => (t === 'A' ? 'B' : 'A');
+
+// ---------- winner rule ----------
+
+/** How a multi-round game picks its winner: least total time off, or most rounds won. */
+export type WinBy = 'time' | 'wins';
+
+export const winByField = () => ({
+  key: 'winby',
+  label: 'Winner',
+  options: [
+    { value: 'time', label: 'Least time off' },
+    { value: 'wins', label: 'Most rounds won' },
+  ],
+});
+
+export const cfgWinBy = (raw: string | undefined, def: WinBy): WinBy => (raw === 'time' || raw === 'wins' ? raw : def);
+
+/** Give a round win to whoever was closest this round (ties share). Needs 2+ players. Returns the winners. */
+export function awardRound(wins: Record<string, number>, rows: { pid: string; errMs: number }[]): string[] {
+  if (rows.length < 2) return [];
+  const best = Math.min(...rows.map((r) => cs(r.errMs)));
+  if (!Number.isFinite(best)) return [];
+  const out = rows.filter((r) => cs(r.errMs) === best).map((r) => r.pid);
+  out.forEach((pid) => (wins[pid] = (wins[pid] ?? 0) + 1));
+  return out;
+}
+
+/** Ranking key (lower is better): the chosen rule first, the other one breaks ties. */
+export function winByKey(by: WinBy, wins: number, errMs: number): number {
+  const err = Math.round(Math.min(1e8, Number.isFinite(errMs) ? errMs : 1e8));
+  return by === 'wins' ? -wins * 1e9 + err : err * 1000 - wins;
+}
+
+/** Score and sub-line for a standings row under the chosen rule. */
+export function winByScore(by: WinBy, wins: number, errText: string, multi = true): { score: string; sub?: string } {
+  if (!multi) return { score: errText };
+  const w = `${wins} round${wins === 1 ? '' : 's'} won`;
+  return by === 'wins' ? { score: w, sub: errText } : { score: errText, sub: w };
+}

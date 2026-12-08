@@ -111,7 +111,7 @@ export function parseResult(x: unknown): TaskResult | null {
     r.guessMs = v;
   }
   if ('segmentsMs' in x) {
-    if (!Array.isArray(x.segmentsMs) || x.segmentsMs.length > 5) return null;
+    if (!Array.isArray(x.segmentsMs) || x.segmentsMs.length > 10) return null;
     const segs = x.segmentsMs.map((s) => num(s, 0, 60_000));
     if (segs.some((s) => s === null)) return null;
     r.segmentsMs = segs as number[];
@@ -215,8 +215,10 @@ function parseTask(x: unknown): Task | null {
   };
   const tgt = num(x.targetMs, 0, 60_000);
   if (tgt !== null) t.targetMs = tgt;
-  const seg = num(x.segments, 2, 5);
+  const seg = num(x.segments, 2, 10);
   if (seg !== null) t.segments = Math.round(seg);
+  const step = num(x.stepMs, 0, 10_000);
+  if (step !== null) t.stepMs = step;
   const banked = num(x.bankedMs, 0, 600_000);
   if (banked !== null) t.bankedMs = banked;
   if (Array.isArray(x.cells)) t.cells = x.cells.filter((c) => Number.isInteger(c) && (c as number) >= 0 && (c as number) <= 8).slice(0, 9) as number[];

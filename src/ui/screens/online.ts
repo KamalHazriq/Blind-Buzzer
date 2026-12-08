@@ -12,7 +12,7 @@ import { qrSvg } from '../qr';
 import { ledHex, outcomeEl, revealSound, runAttempt, tierLegend, type AttemptHandle } from '../attempt';
 import { fmtLed } from '../../core/score';
 import { announce, append, avatar, btn, clear, copyText, customTargetField, h, navigate, primary, segmented, shareOrCopy, toast } from '../dom';
-import { bombEl, boardSummaryEl, confetti, modeCard, podiumEl, revealEl, shareResultImage, standingsEl } from '../views';
+import { boardSummaryEl, confetti, modeCard, podiumEl, revealEl, shareResultImage, standingsEl } from '../views';
 
 export const joinLink = (code: string) => `${new URL(import.meta.env.BASE_URL, location.origin).href}#/join?code=${code}`;
 const inviteText = (code: string) => `Join my ${APP_NAME} room! Code: ${code}\n${joinLink(code)}`;
@@ -514,8 +514,6 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
     if (!task || task.kind !== 'pick') {
       const bv = boardSummaryEl(sum);
       if (bv && (sum.phase !== 'play' || !task)) top.appendChild(bv);
-      const be = bombEl(sum);
-      if (be) top.appendChild(be);
     }
     if (key === stageKey) {
       // only refresh the waiting list
@@ -659,7 +657,6 @@ function revealCue(sum: Summary, me: string) {
     if (rows.some((r) => r.tag === 'Eliminated')) play('eliminated', { volume: rows.find((r) => r.tag === 'Eliminated')!.pid === me ? 1 : 0.4 });
     else if (rows.some((r) => r.tag === 'Life lost')) play('lifeLost');
     else if (rows.some((r) => r.tag === 'Sudden death')) play('suddenDeath');
-    else if (rows.some((r) => r.main === 'BOOM')) play('bombExplode', { volume: rows.find((r) => r.main === 'BOOM')!.pid === me ? 1 : 0.6 });
     else if (rows.some((r) => r.tag === 'Claims cell' || r.tag === 'Steals cell')) play('cellClaimed');
     else if (sum.modeId === 'tictactoe') play('cellFailed');
     else if (rows.some((r) => r.tag === 'Wins duel')) play('teamPoint');

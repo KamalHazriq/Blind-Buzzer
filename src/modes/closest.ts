@@ -1,5 +1,5 @@
 import { fmtSec } from '../core/score';
-import { fmtErrTotal, rankBy, standing, pickTarget, MAX_SECONDS_FIELD, roundOptions, cfgRounds, DIFFICULTY_OPTIONS, winnersOf } from './common';
+import { fmtErrTotal, rankBy, standing, pickTarget, MAX_SECONDS_FIELD, roundOptions, cfgRounds, DIFFICULTY_OPTIONS, winnersOf, winByField, cfgWinBy, winByKey, winByScore } from './common';
 import { trInit, trNext, trSubmit, trTasks, type TRState } from './targetRounds';
 import type { Mode, Summary, TeamId } from './types';
 
@@ -10,6 +10,8 @@ export interface ClosestCfg {
   /** Longest random target in seconds. */
   maxs?: string;
   rounds: string;
+  /** 'wins' (default): most rounds won. 'time': least total time off. */
+  winby?: string;
 }
 
 interface S extends TRState {
@@ -31,8 +33,9 @@ export const closest: Mode<S, ClosestCfg> = {
     { key: 'target', label: 'Difficulty', options: DIFFICULTY_OPTIONS },
     MAX_SECONDS_FIELD,
     { key: 'rounds', label: 'Rounds', options: roundOptions() },
+    winByField(),
   ],
-  defaultConfig: () => ({ target: 'easy', rounds: '3', maxs: '10' }),
+  defaultConfig: () => ({ target: 'easy', rounds: '3', maxs: '10', winby: 'wins' }),
   init(ctx) {
     const rounds = cfgRounds(ctx.cfg.rounds, 3);
     const s = trInit('closest', ctx, rounds, (st) => pickTarget(st, ctx.cfg, 1, 10)) as S;
@@ -43,12 +46,14 @@ export const closest: Mode<S, ClosestCfg> = {
   submit: (s, id, r) => trSubmit(s, id, r),
   next: (s) => trNext(s, pick),
   summary(s): Summary {
-    const rows = rankBy(s.players, (p) => -s.roundWins[p.id] * 1e9 + s.totalErr[p.id]);
+    const by = cfgWinBy(s.cfg.winby, 'wins');
+    const rows = rankBy(s.players, (p) => winByKey(by, s.roundWins[p.id], s.totalErr[p.id]));
     const over = s.phase === 'over';
     let winnerTeam: TeamId | null | undefined;
     if (s.teams && over) {
-      const { A, B } = s.teamRoundWins;
-      winnerTeam = A > B ? 'A' : B > A ? 'B' : s.teamErr.A < s.teamErr.B ? 'A' : s.teamErr.B < s.teamErr.A ? 'B' : null;
+      const ka = winByKey(by, s.teamRoundWins.A, s.teamErr.A);
+      const kb = winByKey(by, s.teamRoundWins.B, s.teamErr.B);
+      winnerTeam = ka < kb ? 'A' : kb < ka ? 'B' : null;
     }
     const winners = over
       ? s.teams
@@ -63,7 +68,7 @@ export const closest: Mode<S, ClosestCfg> = {
       phase: s.phase,
       reveal: s.phase !== 'play' ? { title: `Round ${s.round} reveal`, rows: s.revealRows, note: s.revealNote } : undefined,
       standings: rows.map((r) =>
-        ({ ...standing(s, r.id, `${s.roundWins[r.id]} won`, { sub: fmtErrTotal(s.totalErr[r.id]) }), rank: r.rank }),
+        { const w = winByScore(by, s.roundWins[r.id], fmtErrTotal(s.totalErr[r.id]), s.players.length > 1); return { ...standing(s, r.id, w.score, { sub: w.sub }), rank: r.rank }; },
       ),
       teamStandings: s.teams
         ? (['A', 'B'] as TeamId[]).map((t) => ({ team: t, score: `${s.teamRoundWins[t]} rounds`, sub: `${s.duelWins[t]} duels · ${fmtSec(s.teamErr[t] / 1000)} s off` }))

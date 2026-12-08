@@ -8,7 +8,7 @@ import type { PlayerRef, Task, TeamId } from '../../modes/types';
 import { play } from '../../sfx';
 import { outcomeEl, revealSound, runAttempt, scoringCard, type AttemptHandle } from '../attempt';
 import { announce, avatar, btn, clear, customTargetField, h, navigate, primary, segmented } from '../dom';
-import { bombEl, boardSummaryEl, confetti, modeCard, modePicker, podiumEl, revealEl, shareResultImage, standingsEl } from '../views';
+import { boardSummaryEl, confetti, modeCard, modePicker, podiumEl, revealEl, shareResultImage, standingsEl } from '../views';
 
 // ------------------------------------------------------------------ home
 
@@ -261,7 +261,6 @@ export function renderLocalPlay(root: HTMLElement): () => void {
     frame(
       boardSummaryEl(sum),
       revealEl(sum),
-      bombEl(sum),
       g.solo ? null : standingsEl(sum),
       primary(btn(last ? 'See results' : 'Next round', () => {
         g.mode.next(g.state);
@@ -270,9 +269,7 @@ export function renderLocalPlay(root: HTMLElement): () => void {
       }, 'btn btn-primary btn-wide')),
     );
     const best = sum.reveal?.rows[0];
-    if (sum.modeId === 'knockout' && sum.reveal?.rows.some((r) => r.tag === 'Eliminated')) play('eliminated');
-    else if (sum.reveal?.rows.some((r) => r.tag === 'Sudden death')) play('suddenDeath');
-    else if (sum.modeId === 'timebomb') play('bombExplode');
+    if (sum.reveal?.rows.some((r) => r.tag === 'Sudden death')) play('suddenDeath');
     else if (sum.modeId === 'tictactoe') play(sum.reveal?.note?.includes('takes') ? 'cellClaimed' : 'cellFailed');
     else if (!g.solo && best) play('roundWin');
   };
