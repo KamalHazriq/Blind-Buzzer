@@ -168,7 +168,8 @@ export function renderSettings(root: HTMLElement) {
             navigate('#/');
           }
         }, 'btn btn-danger', 'error')),
-      h('p', { class: 'muted small center', text: `${APP_NAME} · free, no ads, no accounts. Everything stays on this device.` })));
+      h('p', { class: 'muted small center', text: `${APP_NAME} · free, no ads, no accounts. Everything stays on this device.` }),
+      h('p', { class: 'muted small center', text: `Version ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'} UTC. Playing online? Everyone should see the same version.` })));
   };
   draw();
 }
