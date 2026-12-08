@@ -18,7 +18,6 @@ const POOL: { id: ModeId; cfg: Record<string, string> }[] = [
   { id: 'build', cfg: { target: 'easy', segments: '2', rounds: '1', play: 'solo' } },
   { id: 'speedup', cfg: {} },
   { id: 'hotseat', cfg: { target: 'medium', laps: '1' } },
-  { id: 'knockout', cfg: { target: 'easy' } },
 ];
 
 interface S extends BaseState {

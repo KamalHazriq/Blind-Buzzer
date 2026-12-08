@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fits, getMode, MODES } from '../src/modes';
 import { allowedMs } from '../src/modes/survival';
 import { checkBoard } from '../src/modes/tictactoe';
+import { steadyError, steadyPlan } from '../src/modes/steady';
 import { baseState, cfgTarget, duelPairs, parseCustomTarget, targetFromCfg } from '../src/modes/common';
 import type { Mode, PlayerRef, Task, TaskResult } from '../src/modes/types';
 
@@ -75,32 +76,6 @@ describe('modes', () => {
     expect(sum.winners).toEqual(['p0']);
   });
 
-  it('knockout: furthest off is out, tie triggers sudden death', () => {
-    const m = getMode('knockout')!;
-    const s = m.init({ players: P(3), cfg: { target: '5' }, seed: 9, teams: false, online: false });
-    // round 1: p1 and p2 tie for worst
-    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: 5000 + (t.pid === 'p0' ? 10 : 400) });
-    expect(s.phase).toBe('reveal');
-    expect(s.suddenDeath).toBe(true);
-    m.next(s);
-    expect(m.tasks(s).map((t: Task) => t.pid).sort()).toEqual(['p1', 'p2']);
-    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: 5000 + (t.pid === 'p1' ? 50 : 300) });
-    m.next(s);
-    expect(s.lives.p2).toBe(0);
-    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: 5000 + (t.pid === 'p1' ? 50 : 30) });
-    m.next(s);
-    const sum = m.summary(s);
-    expect(s.phase).toBe('over');
-    expect(sum.winners).toEqual(['p0']);
-  });
-
-  it('knockout teams: lives = ceil(largest/own)', () => {
-    const m = getMode('knockout')!;
-    const s = m.init({ players: P(6, ['A', 'B', 'B', 'B', 'B', 'B']), cfg: { target: '5' }, seed: 9, teams: true, online: true });
-    expect(s.lives.p0).toBe(5);
-    expect(s.lives.p1).toBe(1);
-  });
-
   it('guess: error is |guess - actual|', () => {
     const m = getMode('guess')!;
     const s = m.init({ players: P(2), cfg: { rounds: '1', numpad: 'on' }, seed: 1, teams: false, online: false });
@@ -158,44 +133,17 @@ describe('modes', () => {
     expect(sum.winners).toEqual(['p0']);
   });
 
-  it('tic tac toe hard: a miss loses the turn', () => {
+  it('tic tac toe: an old tolerance setting still plays closest wins', () => {
     const m = getMode('tictactoe')!;
-    const s = m.init({ players: P(2), cfg: { difficulty: 'hard' }, seed: 1, teams: false, online: false });
+    const s: any = m.init({ players: P(2), cfg: { difficulty: 'hard' }, seed: 1, teams: false, online: false });
     const pick = m.tasks(s)[0];
     m.submit(s, pick.id, { cell: 4 });
     const att = m.tasks(s);
-    expect(att.length).toBe(1);
-    m.submit(s, att[0].id, { elapsedMs: att[0].targetMs! + 200 });
-    expect(s.owners[4]).toBe(null);
+    expect(att.length).toBe(2);
+    for (const t of att) m.submit(s, t.id, { elapsedMs: t.targetMs! + (t.pid === 'p1' ? 900 : 700) });
+    expect(s.owners[4]).toBe('X');
     m.next(s);
     expect(s.turn).toBe('O');
-  });
-
-  it('time bomb: hold past the fuse explodes, last one standing wins', () => {
-    const m = getMode('timebomb')!;
-    const s = m.init({ players: P(3), cfg: {}, seed: 1, teams: false, online: false });
-    const fuse = s.remainingMs;
-    const t1 = m.tasks(s)[0];
-    expect(t1.fuseMs).toBe(fuse);
-    m.submit(s, t1.id, { heldMs: 1000 });
-    expect(s.remainingMs).toBe(fuse - 1000);
-    expect(s.banked.p0).toBe(1000);
-    const t2 = m.tasks(s)[0];
-    expect(t2.pid).toBe('p1');
-    m.submit(s, t2.id, { heldMs: 99999, exploded: true });
-    expect(s.phase).toBe('reveal');
-    m.next(s);
-    const sum = run(m, s, (t) => (t.pid === 'p2' ? { heldMs: 0, exploded: true } : { heldMs: 100 }));
-    expect(sum.winners).toEqual(['p0']);
-  });
-
-  it('time bomb: any hold length counts, even a quick tap', () => {
-    const m = getMode('timebomb')!;
-    const s = m.init({ players: P(2), cfg: {}, seed: 2, teams: false, online: false });
-    const fuse = s.remainingMs;
-    m.submit(s, m.tasks(s)[0].id, { heldMs: 10 });
-    expect(s.remainingMs).toBe(fuse - 10);
-    expect(s.banked.p0).toBe(10);
   });
 
   it('reaction: fastest average wins, a false start costs 1 s', () => {
@@ -210,8 +158,7 @@ describe('modes', () => {
   });
 
   it('fits gives reasons', () => {
-    expect(fits(getMode('knockout')!, 'online', 2).reason).toBe('needs at least 3 players');
-    expect(fits(getMode('knockout')!, 'online', 2, true).ok).toBe(true);
+    expect(fits(getMode('survival')!, 'online', 1).reason).toBe('needs at least 2 players');
     expect(fits(getMode('tictactoe')!, 'online', 5).ok).toBe(true);
     expect(fits(getMode('tictactoe')!, 'solo', 1).ok).toBe(false);
     expect(fits(getMode('closest')!, 'solo', 1).ok).toBe(true);
@@ -245,7 +192,7 @@ describe('modes', () => {
     const sum = run(m, s, (t) => ({ elapsedMs: third + (off[t.pid] ?? 0) }));
     expect(s.groupSegs[0].length).toBe(3);
     expect(sum.winners.sort()).toEqual(['p0', 'p3']);
-    expect(sum.standings.find((r) => r.pid === 'p3')!.sub).toBe('Team Volt');
+    expect(sum.standings.find((r) => r.pid === 'p3')!.sub).toMatch(/^Team Volt/);
   });
 
   it('custom target is clamped and rounded', () => {
@@ -336,26 +283,23 @@ describe('modes', () => {
     expect(new Set(b.cells).size).toBe(9);
   });
 
-  it('tic tac toe: a dead board ends early and goes to sudden death', () => {
+  it('tic tac toe: a dead board ends the game as a draw', () => {
     expect(checkBoard(['X', 'O', 'X', null, 'O', null, 'O', 'X', null]).winner).toBe(null);
     expect(checkBoard(['X', 'O', 'X', 'X', 'O', null, 'O', 'X', 'O']).winner).toBe('draw');
     const m = getMode('tictactoe')!;
-    const s: any = m.init({ players: P(2), cfg: { difficulty: 'closest' }, seed: 1, teams: false, online: false });
+    const s: any = m.init({ players: P(2), cfg: {}, seed: 1, teams: false, online: false });
     s.owners = ['X', 'O', 'X', 'X', 'O', null, 'O', 'X', null];
     const pick = m.tasks(s)[0];
     m.submit(s, pick.id, { cell: 8 });
     for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: t.targetMs! + (t.pid === 'p1' ? 5 : 300) });
     expect(s.owners[8]).toBe('O');
-    expect(s.tiebreak).toBe(true);
-    m.next(s);
-    const sd = m.tasks(s);
-    expect(sd.length).toBe(2);
-    expect(sd[0].label).toMatch(/Sudden death/);
-    for (const t of sd) m.submit(s, t.id, { elapsedMs: t.targetMs! + (t.pid === 'p0' ? 20 : 400) });
+    expect(m.summary(s).reveal!.note).toMatch(/draw/);
     m.next(s);
     const sum = m.summary(s);
     expect(sum.phase).toBe('over');
-    expect(sum.winners).toEqual(['p0']);
+    expect(sum.headline).toBe('Draw');
+    expect(sum.winners).toEqual([]);
+    expect(m.tasks(s)).toEqual([]);
   });
 
   it('guess the time (auto): the hidden run time from the host is the answer', () => {
@@ -399,5 +343,52 @@ describe('modes', () => {
     });
     expect(pressers).toEqual(['p0', 'p1', 'p2']);
     expect(sum.winners).toEqual(['p2']);
+  });
+
+  it('steady beat: every press is judged against the interval', () => {
+    expect(steadyPlan({ interval: '3', presses: '10' })).toEqual({ stepS: 3, presses: 10 });
+    expect(steadyPlan({ interval: '5', presses: '4' })).toEqual({ stepS: 5, presses: 4 });
+    expect(steadyPlan({ interval: '10', presses: '10' })).toEqual({ stepS: 10, presses: 6 }); // capped at 60 s
+    // uneven presses that add up to the total still count as off
+    expect(steadyError(3000, [2000, 4000]).errMs).toBe(2000);
+    expect(steadyError(3000, [6500, 3000])).toEqual({ errMs: 3000, missed: 1 });
+    const m = getMode('steady')!;
+    const s: any = m.init({ players: P(2), cfg: { interval: '5', presses: '4', rounds: '1' }, seed: 1, teams: false, online: false });
+    const t = m.tasks(s)[0];
+    expect(t.kind).toBe('build');
+    expect(t.segments).toBe(4);
+    expect(t.stepMs).toBe(5000);
+    expect(t.targetMs).toBe(20000);
+    const sum = run(m, s, (tk) => ({ segmentsMs: tk.pid === 'p0' ? [5100, 4900, 5000, 5000] : [4000, 6000, 5000, 5000] }));
+    expect(sum.winners).toEqual(['p0']);
+    expect(s.totalErr).toEqual({ p0: 200, p1: 2000 });
+  });
+
+  it('time ladder: climb to a chosen top step', () => {
+    const m = getMode('ladder')!;
+    const s: any = m.init({ players: P(1), cfg: { steps: '5' }, seed: 1, teams: false, online: false });
+    const targets: number[] = [];
+    run(m, s, (t) => {
+      targets.push(t.targetMs!);
+      return { elapsedMs: t.targetMs! };
+    });
+    expect(targets).toEqual([1000, 2000, 3000, 4000, 5000]);
+  });
+
+  it('winner rule: least time off or most rounds won', () => {
+    // p0 wins two close rounds then misses badly; p1 is steady but never closest
+    const offs = [{ p0: 10, p1: 50 }, { p0: 10, p1: 50 }, { p0: 2000, p1: 50 }];
+    for (const [winby, want] of [['wins', 'p0'], ['time', 'p1']] as const) {
+      const m = getMode('closest')!;
+      const s: any = m.init({ players: P(2), cfg: { target: '5', rounds: '3', winby }, seed: 7, teams: false, online: false });
+      const sum = run(m, s, (t) => ({ elapsedMs: 5000 + (offs[s.round - 1] as Record<string, number>)[t.pid] }));
+      expect(sum.winners).toEqual([want]);
+    }
+    for (const [winby, want] of [['wins', 'p0'], ['time', 'p1']] as const) {
+      const m = getMode('ladder')!;
+      const s: any = m.init({ players: P(2), cfg: { steps: '3', winby }, seed: 7, teams: false, online: false });
+      const sum = run(m, s, (t) => ({ elapsedMs: t.targetMs! + (offs[s.round - 1] as Record<string, number>)[t.pid] }));
+      expect(sum.winners).toEqual([want]);
+    }
   });
 });

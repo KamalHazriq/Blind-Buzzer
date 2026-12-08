@@ -104,8 +104,6 @@ function runKind(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHa
       return stopLike(root, task, opts, true);
     case 'build':
       return buildAttempt(root, task, opts.onStart, ledHex(opts.playerColor));
-    case 'hold':
-      return holdAttempt(root, task, opts.onStart);
     case 'pick':
       return pickAttempt(root, task, opts.board);
     case 'react':
@@ -427,8 +425,12 @@ function reactAttempt(root: HTMLElement, task: Task, opts: AttemptOptions): Atte
 
 function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color?: string): AttemptHandle {
   const n = task.segments ?? 3;
+  // Steady Beat: every press aims for the same interval
+  const step = task.stepMs;
+  const word = step ? 'Press' : 'Segment';
+  const aim = step ? ` · aim for ${fmtSec(step / 1000)}` : '';
   const pips = h('div', { class: 'pips', attrs: { 'aria-hidden': 'true' } }, ...Array.from({ length: n }, () => h('span', { class: 'pip' })));
-  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: `Segment 1 of ${n}: tap START` });
+  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' }, text: `${word} 1 of ${n}${aim}: tap START` });
   const { face } = clockFace(color);
   face.classList.add('hidden');
   const bz = buzzer('START');
@@ -454,7 +456,7 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
       face.classList.add('running');
       play('go');
       startLoop('runningLoop');
-      status.textContent = `Segment ${segs.length + 1} of ${n}: running`;
+      status.textContent = `${word} ${segs.length + 1} of ${n}${aim}: running`;
       return;
     }
     const seg = Math.max(0, now - t0);
@@ -472,6 +474,19 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
       const miss = sum >= task.maxMs || segs.length < n;
       while (segs.length < n) segs.push(0);
       const target = task.targetMs ?? 0;
+      if (step) {
+        let off = 0;
+        for (const x of segs) off += x < step * 2 ? Math.abs(x - step) : step;
+        const offS = miss ? (step * n) / 1000 : off / 1000;
+        H.finish({
+          result: { segmentsMs: segs, ...(miss ? { miss: true } : {}) },
+          headline: miss ? 'MISS' : `${fmtSec(offS)} off`,
+          sub: `${segs.map((x) => fmtSec(x / 1000)).join(' · ')} = ${fmtSec(sum / 1000)} s`,
+          tier: revealTier(offS / n, miss),
+          perfect: !miss && off / n < DEFAULTS.perfectMs,
+        });
+        return;
+      }
       const err = (sum - target) / 1000;
       H.finish({
         result: { segmentsMs: segs, ...(miss ? { miss: true } : {}) },
@@ -484,7 +499,7 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
       return;
     }
     setBuzzerLabel(bz, 'START');
-    status.textContent = `Segment ${segs.length + 1} of ${n}: tap START`;
+    status.textContent = `${word} ${segs.length + 1} of ${n}${aim}: tap START`;
   };
   bz.addEventListener('pointerdown', (e) => {
     const now = performance.now();
@@ -498,98 +513,6 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
     press(now);
   };
   document.addEventListener('keydown', onKey, true);
-  bz.focus({ preventScroll: true });
-  return H.handle(() => {});
-}
-
-// ------------------------------------------------------------------ hold (time bomb)
-
-function holdAttempt(root: HTMLElement, task: Task, onStart?: () => void): AttemptHandle {
-  const status = h('p', { class: 'attempt-status', attrs: { 'aria-live': 'assertive' } });
-  const banked = h('p', { class: 'banked', text: `You have banked ${fmtSec((task.bankedMs ?? 0) / 1000)} s` });
-  const bomb = h('div', { class: 'bomb', attrs: { 'aria-hidden': 'true' }, text: '💣' });
-  const bz = buzzer('HOLD');
-  bz.classList.add('hold');
-  const el = h('section', { class: 'attempt' }, h('p', { class: 'target-label', text: task.label }), bomb, banked, status, bz);
-  root.appendChild(el);
-  let t0 = 0;
-  let holding = false;
-  let boomTimer: ReturnType<typeof setTimeout> | null = null;
-  const fuse = task.fuseMs;
-  const cleanup = () => {
-    stopLoop();
-    if (boomTimer) clearTimeout(boomTimer);
-    document.removeEventListener('keydown', onKeyDown, true);
-    document.removeEventListener('keyup', onKeyUp, true);
-  };
-  const H = makeHandle(el, cleanup);
-  if (fuse === undefined) {
-    status.textContent = 'Waiting for the fuse…';
-    bz.disabled = true;
-    return H.handle(() => {});
-  }
-  status.textContent = 'Press and hold. Release to pass.';
-
-  const explode = () => {
-    if (!holding) return;
-    holding = false;
-    markBuzz();
-    bomb.classList.add('boom');
-    play('bombExplode');
-    stopLoop();
-    H.finish({ result: { heldMs: fuse, exploded: true }, headline: 'BOOM', sub: 'You were holding when it blew', tier: 'miss', perfect: false });
-  };
-  const down = (now: number) => {
-    if (holding) return;
-    holding = true;
-    t0 = now;
-    onStart?.();
-    bz.classList.add('live');
-    setBuzzerLabel(bz, 'HOLDING');
-    bomb.classList.add('lit');
-    startLoop('bombHoldLoop');
-    boomTimer = setTimeout(explode, Math.max(0, fuse));
-  };
-  const up = (now: number) => {
-    if (!holding) return;
-    const held = Math.max(0, now - t0);
-    if (held >= fuse) return explode();
-    finishPass(held);
-  };
-  const finishPass = (held: number) => {
-    holding = false;
-    markBuzz();
-    if (boomTimer) clearTimeout(boomTimer);
-    stopLoop();
-    play('bombPass');
-    H.finish({ result: { heldMs: held }, headline: `+${fmtSec(held / 1000)} s`, sub: 'Banked and passed. Phew.', tier: null, perfect: false });
-  };
-  bz.addEventListener('pointerdown', (e) => {
-    const now = performance.now();
-    e.preventDefault();
-    try {
-      bz.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    down(now);
-  });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) bz.addEventListener(ev, () => up(performance.now()));
-  bz.addEventListener('contextmenu', (e) => e.preventDefault());
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.code !== 'Space' && e.key !== 'Enter') return;
-    const now = performance.now();
-    e.preventDefault();
-    if (!e.repeat) down(now);
-  };
-  const onKeyUp = (e: KeyboardEvent) => {
-    if (e.code !== 'Space' && e.key !== 'Enter') return;
-    const now = performance.now();
-    e.preventDefault();
-    up(now);
-  };
-  document.addEventListener('keydown', onKeyDown, true);
-  document.addEventListener('keyup', onKeyUp, true);
   bz.focus({ preventScroll: true });
   return H.handle(() => {});
 }

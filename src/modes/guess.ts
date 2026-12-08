@@ -1,5 +1,5 @@
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
-import { baseState, cfgMax, cfgRounds, START_GRACE_MS, MAX_SECONDS_FIELD, player, rand, rankBy, recordErr, roundOptions, sortRows, standing, winnersOf } from './common';
+import { baseState, cfgMax, cfgRounds, START_GRACE_MS, MAX_SECONDS_FIELD, player, rand, rankBy, recordErr, roundOptions, sortRows, standing, winnersOf, winByField, cfgWinBy, winByKey, winByScore, awardRound } from './common';
 import type { BaseState, Mode, RevealRow, Summary, Task } from './types';
 
 export interface GuessCfg {
@@ -12,6 +12,8 @@ export interface GuessCfg {
    */
   how?: string;
   maxs?: string;
+  /** 'time' (default): lowest average time off. 'wins': most rounds won. */
+  winby?: string;
 }
 
 const MAX_MS = 20000;
@@ -23,6 +25,7 @@ interface S extends BaseState {
   results: Record<string, { pid: string; actualMs: number; guessMs: number; errMs: number }>;
   totalErr: Record<string, number>;
   guesses: Record<string, number>;
+  roundWins: Record<string, number>;
   revealRows: RevealRow[];
   revealNote?: string;
   /** Auto: this round's secret time, the same for everyone. */
@@ -67,9 +70,10 @@ export const guess: Mode<S, GuessCfg> = {
     },
     MAX_SECONDS_FIELD,
     { key: 'rounds', label: 'Rounds', options: roundOptions() },
+    winByField(),
     { key: 'numpad', label: 'Number pad', onlineOnly: true, options: [{ value: 'on', label: 'Allowed' }, { value: 'off', label: 'Slider only' }] },
   ],
-  defaultConfig: () => ({ how: 'auto', rounds: '3', numpad: 'on', maxs: '10' }),
+  defaultConfig: () => ({ how: 'auto', rounds: '3', numpad: 'on', maxs: '10', winby: 'time' }),
   init(ctx) {
     const s = baseState('guess', ctx) as S;
     s.cfg = { ...ctx.cfg };
@@ -82,6 +86,7 @@ export const guess: Mode<S, GuessCfg> = {
     s.results = {};
     s.totalErr = Object.fromEntries(s.players.map((p) => [p.id, 0]));
     s.guesses = Object.fromEntries(s.players.map((p) => [p.id, 0]));
+    s.roundWins = Object.fromEntries(s.players.map((p) => [p.id, 0]));
     s.revealRows = [];
     s.presserIdx = 0;
     s.pressed = null;
@@ -135,6 +140,7 @@ export const guess: Mode<S, GuessCfg> = {
     s.guesses[task.pid] += 1;
     recordErr(s, task.pid, miss ? Infinity : err);
     if (guess.tasks(s).length) return;
+    const roundWinners = awardRound(s.roundWins, Object.values(s.results).map((x) => ({ pid: x.pid, errMs: x.errMs })));
     const rows: RevealRow[] = [];
     for (const p of s.players) {
       const res = s.results[tid(s, p.id)];
@@ -153,6 +159,7 @@ export const guess: Mode<S, GuessCfg> = {
         sub: s.how === 'self' ? `ran ${fmtSec(res.actualMs / 1000)} · guessed ${fmtSec(res.guessMs / 1000)}` : `guessed ${fmtSec(res.guessMs / 1000)}`,
         errMs: res.errMs,
         tier: revealTier(res.errMs / 1000),
+        tag: roundWinners.includes(p.id) ? 'Round win' : undefined,
       });
     }
     s.revealRows = sortRows(rows);
@@ -177,7 +184,8 @@ export const guess: Mode<S, GuessCfg> = {
     s.phase = 'play';
   },
   summary(s): Summary {
-    const rows = rankBy(s.players, (p) => Math.round(Math.min(1e12, avgErr(s, p.id))));
+    const by = cfgWinBy(s.cfg.winby, 'time');
+    const rows = rankBy(s.players, (p) => winByKey(by, s.roundWins[p.id] ?? 0, avgErr(s, p.id)));
     const info = s.how === 'turns' && s.phase === 'play' ? `${player(s, presser(s)).name} presses` : s.how === 'auto' ? 'Same secret time for everyone' : undefined;
     return {
       modeId: 'guess',
@@ -188,7 +196,10 @@ export const guess: Mode<S, GuessCfg> = {
       reveal: s.phase !== 'play' ? { title: `Round ${s.round}`, rows: s.revealRows, note: s.revealNote } : undefined,
       standings: rows.map((r) => {
         const a = avgErr(s, r.id);
-        return { ...standing(s, r.id, Number.isFinite(a) ? `${fmtSec(a / 1000)} s off` : '-', { sub: `average of ${s.guesses[r.id]} guesses` }), rank: r.rank };
+        const off = Number.isFinite(a) ? `${fmtSec(a / 1000)} s off` : '-';
+        const w = winByScore(by, s.roundWins[r.id] ?? 0, off, s.players.length > 1);
+        const avgNote = `average of ${s.guesses[r.id]} guesses`;
+        return { ...standing(s, r.id, w.score, { sub: by === 'wins' ? `${off} avg` : [w.sub, avgNote].filter(Boolean).join(' · ') }), rank: r.rank };
       }),
       winners: s.phase === 'over' ? winnersOf(rows) : [],
       errStats: s.errStats,
