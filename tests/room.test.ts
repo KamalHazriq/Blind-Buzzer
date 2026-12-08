@@ -176,14 +176,12 @@ describe('online room', () => {
     expect(host.canStart().reason).toMatch(/Waiting for Ana/);
     a.setReady(true);
     await flush();
-    host.updateSettings({ mode: 'knockout' });
-    expect(host.canStart().reason).toMatch(/at least 3/);
-    host.updateSettings({ teams: true });
+    host.updateSettings({ mode: 'build' });
     expect(host.canStart().ok).toBe(true);
     // clients cannot change settings
     a.updateSettings({ mode: 'ladder' });
     await flush();
-    expect(host.state!.settings.mode).toBe('knockout');
+    expect(host.state!.settings.mode).toBe('build');
   });
 
   it('plays a full Closest to X game with 3 players', async () => {
@@ -226,28 +224,6 @@ describe('online room', () => {
     expect(a.state!.status).toBe('lobby');
     expect(a.state!.players.c1.ready).toBe(false);
     expect(a.state!.session.c1.wins).toBe(1);
-  });
-
-  it('knockout online with a tie goes to sudden death', async () => {
-    const { host, addClient } = setup();
-    const cs = [await addClient('c1', 'Ana', 'sky'), await addClient('c2', 'Bo', 'pink')];
-    cs.forEach((c) => c.setReady(true));
-    await flush();
-    host.updateSettings({ mode: 'knockout', cfg: { target: '5' } });
-    host.start();
-    await flush();
-    const off: Record<string, number> = { host: 10, c1: 300, c2: -300 };
-    for (const r of [host, ...cs]) {
-      const t = r.myTask()!;
-      r.submitResult(t.id, { elapsedMs: 5000 + off[r.playerId] });
-    }
-    await flush();
-    expect(host.state!.game!.summary.reveal!.note).toMatch(/sudden death/);
-    host.next();
-    await flush();
-    expect(host.myTask()).toBe(null); // host is not in sudden death
-    expect(cs[0].myTask()).not.toBe(null);
-    expect(cs[1].myTask()).not.toBe(null);
   });
 
   it('host leaving mid game ends the room for everyone', async () => {
@@ -352,26 +328,22 @@ describe('online room', () => {
     t.leave();
   });
 
-  it('time bomb sends the fuse only to the player whose turn it is', async () => {
+  it('steady beat reaches clients with its interval and all presses', async () => {
     const { host, addClient } = setup();
     const a = await addClient('c1', 'Ana', 'sky');
-    const b = await addClient('c2', 'Bo', 'pink');
     a.setReady(true);
-    b.setReady(true);
     await flush();
-    host.updateSettings({ mode: 'timebomb' });
+    host.updateSettings({ mode: 'steady', cfg: { interval: '3', presses: '10' } });
     host.start();
     await flush();
-    // the public view never carries the fuse
-    expect(a.state!.game!.tasks.every((t) => t.fuseMs === undefined)).toBe(true);
-    const hostTask = host.myTask()!;
-    expect(hostTask.fuseMs).toBeGreaterThan(7999);
-    host.submitResult(hostTask.id, { heldMs: 500 });
+    const t = a.myTask()!;
+    expect(t.kind).toBe('build');
+    expect(t.segments).toBe(10);
+    expect(t.stepMs).toBe(3000);
+    a.submitResult(t.id, { segmentsMs: Array(10).fill(3000) });
+    host.submitResult(host.myTask()!.id, { segmentsMs: Array(10).fill(3100) });
     await flush();
-    const at = a.myTask()!;
-    expect(at.kind).toBe('hold');
-    expect(at.fuseMs).toBe(hostTask.fuseMs! - 500);
-    expect(Object.keys(b.secrets).length).toBe(0);
+    expect(host.state!.game!.summary.reveal!.rows[0].pid).toBe('c1');
   });
 
   it('reaction race: GO reaches everyone once all are set', async () => {

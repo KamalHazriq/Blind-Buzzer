@@ -32,9 +32,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'perfect_3', title: 'Hat Trick', desc: '3 perfect hits in a row', icon: '🎩' },
   { id: 'great_10', title: 'Metronome', desc: '10 attempts within 0.10 s', icon: '🎼' },
   { id: 'survive_10', title: 'Still Ticking', desc: 'Survive 10 rounds in Survival', icon: '🫀' },
-  { id: 'win_knockout', title: 'Last One Standing', desc: 'Win a Knockout', icon: '🥊' },
   { id: 'win_ttt', title: 'Three in a Row', desc: 'Win Tic Tac Toe', icon: '⌗' },
-  { id: 'win_bomb', title: 'Defused', desc: 'Win Time Bomb', icon: '💣' },
   { id: 'ladder_clean', title: 'Smooth Climb', desc: 'Finish the Time Ladder under 2.00 s total error', icon: '🪜' },
   { id: 'daily_first', title: 'Daily Habit', desc: 'Play a Daily Challenge', icon: '📅' },
   { id: 'streak_7', title: 'Week of Feel', desc: 'Reach a 7 day daily streak', icon: '🔥' },
@@ -101,12 +99,10 @@ export function recordGame(modeId: ModeId, summary: Summary, myId: string, opts:
     if (modeId === 'ladder' && e && e.n === 10 && e.sum < 2) unlock('ladder_clean');
   }
   if (won && summary.standings.length > 1) {
-    if (modeId === 'knockout') unlock('win_knockout');
     if (modeId === 'tictactoe') unlock('win_ttt');
-    if (modeId === 'timebomb') unlock('win_bomb');
     if (opts.online) unlock('win_online');
   }
-  if (modeId === 'tictactoe' || modeId === 'timebomb' || modeId === 'match' || modeId === 'knockout') {
+  if (modeId === 'tictactoe' || modeId === 'match') {
     value = won ? 1 : 0;
     label = won ? 'Win' : 'Loss';
     higherBetter = true;
