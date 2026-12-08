@@ -70,11 +70,6 @@ export function boardSummaryEl(sum: Summary) {
   );
 }
 
-export function bombEl(sum: Summary) {
-  if (!sum.bomb) return null;
-  return h('p', { class: 'bomb-turn', text: sum.bomb.active ? `Turn: ${sum.standings.find((s) => s.pid === sum.bomb!.active)?.name ?? '?'}` : '' });
-}
-
 export function modeCard(mode: Mode, ctx: PlayContext, count: number, teams: boolean, selected: boolean, onPick: () => void, featured = false, check = true) {
   const f = !check ? { ok: true, reason: undefined } : ctx === 'solo' && count > 1 ? fits(mode, 'local', count, teams) : fits(mode, ctx, count, teams);
   const card = h(
@@ -228,15 +223,14 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
 // ------------------------------------------------------------------ mode info sheet
 
 const HOW_TO: Record<string, string[]> = {
-  tictactoe: ['Two players, X and O. Each cell has a time on it.', 'On your turn pick a cell, then stop the blind clock on that time.', 'Hit it within the difficulty window to claim the cell (or steal it).', 'Three in a row wins. If nobody can make a line, it goes to sudden death: closest to one time wins.'],
+  tictactoe: ['Two players, X and O. Each cell has a time on it.', 'On your turn pick a cell, then stop the blind clock on that time.', 'Both players try that time; whoever stops closer takes the cell.', 'Three in a row wins. If nobody can make a line any more, the game ends in a draw.'],
   closest: ['Everyone gets the same target, like 4.60.', 'Press START, the clock goes blind, press STOP when you feel the time.', 'Smallest error wins the round. Most rounds won wins the game.'],
   survival: ['A new random target every round.', 'Stay inside the allowed window or you are out.', 'The window shrinks each round. Last one standing wins.'],
-  knockout: ['Everyone shoots at the same target.', 'Whoever is furthest off is knocked out.', 'Ties go to sudden death. Last one in wins.'],
   guess: ['Press START. The clock runs blind and buzzes when it stops by itself.', 'Everyone gets the same secret time, so it is fair. Count in your head, then guess.', 'Take turns pressing: one player starts and stops the clock whenever they like, everyone else guesses that time. The presser changes every round.', 'Lowest average error wins.'],
   match: ['One player locks in a secret time.', 'Everyone else tries to match it blind.', 'Closest to the secret time scores.'],
   build: ['Hit a total time using several blind start-stop segments.', 'Play solo, or as tag teams: teammates take one segment each.', 'Closest total wins.'],
-  timebomb: ['A bomb with a hidden fuse goes round the group.', 'Hold to bank seconds, release to pass it on.', 'If it blows while you hold it you are out. Most banked among survivors wins.'],
-  ladder: ['Climb from 1.00 to 10.00, one shot per step.', 'Every step adds your error.', 'Lowest total error at the top wins.'],
+  steady: ['Pick how long each press is and how many presses, like 10 presses of 3 s to reach 30 s.', 'Press START, wait blind, press STOP: that is one press. Do it again for every press.', 'Each press is judged against the interval on its own, so you have to keep a steady beat.', 'Least total time off wins (or most rounds won, if the host picks that).'],
+  ladder: ['Climb from 1.00 up to the top step you chose (3 to 15 s), one shot per step.', 'Every step adds your error.', 'Lowest total error at the top wins.'],
   reaction: ['Press once to get set.', 'Wait for GO, then press again as fast as you can.', 'Pressing early is a false start (counts as 1 s). Fastest average wins.', 'Online, everyone can share one GO and race.'],
   speedup: ['Each round the target is longer and the window tighter.', 'Inside the window: +1 point (+2 if perfect).', 'The first round anyone lands outside ends the game. Most points wins.'],
   hotseat: ['One player takes the hot seat and stops the clock blind.', 'Everyone else counts along and calls it: early or late?', 'The seat scores 3/2/1 for Perfect/Very good/Good, callers score 1 for a right call.', 'Everyone takes a turn in the seat.'],

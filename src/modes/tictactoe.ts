@@ -3,7 +3,8 @@ import { baseState, cfgMax, cs, evalStop, MAX_SECONDS_FIELD, pickTarget, player,
 import type { BaseState, Mode, RevealRow, Summary, Task } from './types';
 
 export interface TttCfg {
-  difficulty: 'closest' | 'easy' | 'normal' | 'hard';
+  /** Always 'closest': both players attempt the picked cell and the closer one takes it. */
+  difficulty?: 'closest';
   /** Cell times: easy whole seconds, medium tenths, hard hundredths. */
   cellTimes?: string;
   maxs?: string;
@@ -13,7 +14,6 @@ export interface TttCfg {
 }
 
 type Side = 'X' | 'O';
-const TOL: Record<string, number> = { easy: 500, normal: 300, hard: 150 };
 const LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
   [0, 3, 6], [1, 4, 7], [2, 5, 8],
@@ -35,9 +35,6 @@ interface S extends BaseState {
   line?: number[];
   revealRows: RevealRow[];
   revealNote?: string;
-  /** Board ended level: sudden death, closest to tbTarget wins. */
-  tiebreak: boolean;
-  tbTarget: number;
 }
 
 const other = (x: Side): Side => (x === 'X' ? 'O' : 'X');
@@ -81,16 +78,6 @@ export const tictactoe: Mode<S, TttCfg> = {
   teams: true,
   fields: [
     {
-      key: 'difficulty',
-      label: 'Difficulty',
-      options: [
-        { value: 'closest', label: 'Closest wins' },
-        { value: 'easy', label: 'Easy ±0.50' },
-        { value: 'normal', label: 'Normal ±0.30' },
-        { value: 'hard', label: 'Hard ±0.15' },
-      ],
-    },
-    {
       key: 'cellTimes',
       label: 'Cell times',
       options: [
@@ -101,10 +88,11 @@ export const tictactoe: Mode<S, TttCfg> = {
     },
     MAX_SECONDS_FIELD,
   ],
-  defaultConfig: () => ({ difficulty: 'closest', cellTimes: 'easy', maxs: '15' }),
+  defaultConfig: () => ({ cellTimes: 'easy', maxs: '15' }),
   init(ctx) {
     const s = baseState('tictactoe', ctx) as S;
-    s.cfg = { ...ctx.cfg };
+    // closest always wins; older saved setups may still carry a tolerance difficulty
+    s.cfg = { ...ctx.cfg, difficulty: 'closest' };
     if (s.teams) {
       s.sides = { X: s.players.filter((p) => p.team === 'A').map((p) => p.id), O: s.players.filter((p) => p.team === 'B').map((p) => p.id) };
     } else {
@@ -115,8 +103,6 @@ export const tictactoe: Mode<S, TttCfg> = {
       s.players = s.players.filter((p) => p.id === x || p.id === o);
     }
     s.cells = cellTimes(s);
-    s.tiebreak = false;
-    s.tbTarget = 0;
     s.owners = Array(9).fill(null);
     s.turn = 'X';
     s.stage = 'pick';
@@ -137,8 +123,8 @@ export const tictactoe: Mode<S, TttCfg> = {
         timeoutMs: 30000, cells: s.owners.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0),
       }];
     }
-    const target = s.tiebreak ? s.tbTarget : s.cells[s.picked];
-    const label = s.tiebreak ? `Sudden death: stop at ${fmtSec(target / 1000)}` : `Cell ${s.picked + 1}: stop at ${fmtSec(target / 1000)}`;
+    const target = s.cells[s.picked];
+    const label = `Cell ${s.picked + 1}: stop at ${fmtSec(target / 1000)}`;
     return (Object.entries(s.attempters) as [Side, string][])
       .map(([side, pid]) => stopTask(`${s.round}:${side}`, pid, target, label))
       .filter((t) => !s.results[t.id]);
@@ -160,8 +146,7 @@ export const tictactoe: Mode<S, TttCfg> = {
       const cell = typeof r.cell === 'number' && task.cells!.includes(r.cell) ? r.cell : task.cells![0];
       s.picked = cell;
       s.stage = 'attempt';
-      s.attempters = { [s.turn]: current(s, s.turn) };
-      if (s.cfg.difficulty === 'closest') s.attempters[other(s.turn)] = current(s, other(s.turn));
+      s.attempters = { [s.turn]: current(s, s.turn), [other(s.turn)]: current(s, other(s.turn)) };
       return;
     }
     const ev = evalStop(task.targetMs!, r);
@@ -169,46 +154,23 @@ export const tictactoe: Mode<S, TttCfg> = {
     recordErr(s, task.pid, ev.errMs);
     if (tictactoe.tasks(s).length) return;
 
-    if (s.tiebreak) {
-      const x = s.results[`${s.round}:X`];
-      const o = s.results[`${s.round}:O`];
-      const win: Side | null = cs(x.errMs) < cs(o.errMs) ? 'X' : cs(o.errMs) < cs(x.errMs) ? 'O' : null;
-      s.winner = win;
-      s.revealRows = [stopRow(s, x.pid, x, win === 'X' ? 'Wins' : undefined), stopRow(s, o.pid, o, win === 'O' ? 'Wins' : undefined)]
-        .sort((a, b) => (a.errMs ?? Infinity) - (b.errMs ?? Infinity));
-      s.revealNote = win ? `${win} wins the sudden death` : 'Level again. One more sudden death';
-      for (const side of ['X', 'O'] as Side[]) s.rot[side]++;
-      s.phase = 'reveal';
-      return;
-    }
-
     const mine = s.results[`${s.round}:${s.turn}`];
-    let claimer: Side | null = null;
-    const rows: RevealRow[] = [];
-    if (s.cfg.difficulty === 'closest') {
-      const theirs = s.results[`${s.round}:${other(s.turn)}`];
-      claimer = cs(theirs.errMs) < cs(mine.errMs) ? other(s.turn) : s.turn;
-      if (!Number.isFinite(mine.errMs) && !Number.isFinite(theirs.errMs)) claimer = null;
-      rows.push(stopRow(s, mine.pid, mine, claimer === s.turn ? 'Claims cell' : undefined));
-      rows.push(stopRow(s, theirs.pid, theirs, claimer === other(s.turn) ? 'Steals cell' : undefined));
-    } else {
-      const ok = mine.errMs <= TOL[s.cfg.difficulty];
-      claimer = ok ? s.turn : null;
-      rows.push(stopRow(s, mine.pid, mine, ok ? 'Claims cell' : 'Missed'));
-    }
+    const theirs = s.results[`${s.round}:${other(s.turn)}`];
+    let claimer: Side | null = cs(theirs.errMs) < cs(mine.errMs) ? other(s.turn) : s.turn;
+    if (!Number.isFinite(mine.errMs) && !Number.isFinite(theirs.errMs)) claimer = null;
+    const rows: RevealRow[] = [
+      stopRow(s, mine.pid, mine, claimer === s.turn ? 'Claims cell' : undefined),
+      stopRow(s, theirs.pid, theirs, claimer === other(s.turn) ? 'Steals cell' : undefined),
+    ];
     if (claimer) s.owners[s.picked] = claimer;
     for (const side of Object.keys(s.attempters) as Side[]) s.rot[side]++;
     const res = checkBoard(s.owners);
-    s.winner = res.winner === 'draw' ? null : res.winner;
+    // a board nobody can win ends as a draw
+    s.winner = res.winner;
     s.line = res.line;
     s.revealRows = rows.sort((a, b) => (a.errMs ?? Infinity) - (b.errMs ?? Infinity));
-    s.revealNote = claimer
-      ? `${claimer} takes cell ${s.picked + 1}`
-      : `Cell ${s.picked + 1} stays free (tolerance ±${fmtSec((TOL[s.cfg.difficulty] ?? 0) / 1000)})`;
-    if (res.winner === 'draw') {
-      s.tiebreak = true;
-      s.revealNote += '. Nobody can make a line now: sudden death, closest wins';
-    }
+    s.revealNote = claimer ? `${claimer} takes cell ${s.picked + 1}` : `Both missed. Cell ${s.picked + 1} stays free`;
+    if (res.winner === 'draw') s.revealNote += '. Nobody can make a line now: it is a draw';
     s.phase = 'reveal';
   },
   next(s) {
@@ -221,13 +183,6 @@ export const tictactoe: Mode<S, TttCfg> = {
     s.results = {};
     s.revealRows = [];
     s.phase = 'play';
-    if (s.tiebreak) {
-      s.stage = 'attempt';
-      s.picked = -1;
-      s.tbTarget = pickTarget(s, { target: s.cfg.cellTimes === 'easy' ? 'medium' : s.cfg.cellTimes ?? 'medium', maxs: s.cfg.maxs }, 2, 10);
-      s.attempters = { X: current(s, 'X'), O: current(s, 'O') };
-      return;
-    }
     s.turn = other(s.turn);
     s.stage = 'pick';
     s.picked = -1;
@@ -251,10 +206,9 @@ export const tictactoe: Mode<S, TttCfg> = {
       title: 'Tic Tac Toe',
       roundLabel: `Turn ${s.round}`,
       info: s.phase !== 'play' ? undefined
-        : s.tiebreak ? `Sudden death: ${player(s, current(s, 'X')).name} vs ${player(s, current(s, 'O')).name}`
         : `${s.turn} to ${s.stage === 'pick' ? 'pick' : 'attempt'}: ${player(s, current(s, s.turn)).name}`,
       phase: s.phase,
-      reveal: s.phase !== 'play' ? { title: s.tiebreak ? 'Sudden death' : `Turn ${s.round}`, rows: s.revealRows, note: s.revealNote } : undefined,
+      reveal: s.phase !== 'play' ? { title: `Turn ${s.round}`, rows: s.revealRows, note: s.revealNote } : undefined,
       standings,
       winners: s.phase === 'over' && winSide ? s.sides[winSide] : [],
       winnerTeam: s.teams && s.phase === 'over' ? (winSide === 'X' ? 'A' : winSide === 'O' ? 'B' : null) : undefined,
@@ -266,7 +220,7 @@ export const tictactoe: Mode<S, TttCfg> = {
         o: names('O'),
         line: s.line,
         pickedCell: s.picked >= 0 ? s.picked : undefined,
-        difficulty: s.cfg.difficulty,
+        difficulty: 'closest',
       },
       errStats: s.errStats,
     };

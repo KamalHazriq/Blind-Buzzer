@@ -1,5 +1,5 @@
 import { fmtSec, fmtSigned, revealTier } from '../core/score';
-import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, pickTarget, MAX_SECONDS_FIELD, roundOptions, cfgRounds, DIFFICULTY_OPTIONS, winnersOf } from './common';
+import { baseState, START_GRACE_MS, fmtErrTotal, player, rankBy, recordErr, sortRows, standing, pickTarget, MAX_SECONDS_FIELD, roundOptions, cfgRounds, DIFFICULTY_OPTIONS, winnersOf, winByField, cfgWinBy, winByKey, winByScore, awardRound } from './common';
 import type { BaseState, Mode, RevealRow, Summary } from './types';
 
 export interface BuildCfg {
@@ -12,6 +12,8 @@ export interface BuildCfg {
   rounds: string;
   /** 'solo': everyone builds alone. '2' or '3': tag teams, teammates relay one segment each. */
   play?: string;
+  /** 'time' (default): least total time off. 'wins': most rounds won. */
+  winby?: string;
 }
 
 /** Tag team names, in order. */
@@ -28,12 +30,14 @@ interface S extends BaseState {
   targetMs: number;
   results: Record<string, { pid: string; sumMs: number; errMs: number; miss: boolean; segs: number[] }>;
   totalErr: Record<string, number>;
+  roundWins: Record<string, number>;
   revealRows: RevealRow[];
   /** Tag teams: player ids per group, the segments banked so far this round, and total error per group. */
   groups: string[][];
   groupSegs: number[][];
   groupMiss: boolean[];
   groupErr: number[];
+  groupWins: Record<string, number>;
 }
 
 const isTag = (s: S) => s.groups.length > 1;
@@ -78,6 +82,11 @@ function tagSubmit(s: S, taskId: string, r: { elapsedMs?: number; miss?: boolean
   if (r.miss || !Number.isFinite(el)) s.groupMiss[gi] = true;
   s.groupSegs[gi].push(seg);
   if (tagTasks(s).length) return;
+  const errs = s.groups.map((_, i) => {
+    const sum = s.groupSegs[i].reduce((a, b) => a + b, 0);
+    return { pid: String(i), errMs: s.groupMiss[i] || sum >= s.targetMs * 2 ? Infinity : Math.abs(sum - s.targetMs) };
+  });
+  const roundWinners = awardRound(s.groupWins, errs);
   s.revealRows = sortRows(
     s.groups.map((g, i) => {
       const segs = s.groupSegs[i];
@@ -95,6 +104,7 @@ function tagSubmit(s: S, taskId: string, r: { elapsedMs?: number; miss?: boolean
         sub: segs.map((x) => fmtSec(x / 1000)).join(' + ') + ` = ${fmtSec(sum / 1000)}`,
         errMs: miss ? Infinity : err,
         tier: revealTier(err / 1000, miss),
+        tag: roundWinners.includes(String(i)) ? 'Round win' : undefined,
       };
     }),
   );
@@ -117,6 +127,7 @@ export const build: Mode<S, BuildCfg> = {
     { key: 'segments', label: 'Segments', options: ['2', '3', '4', '5'].map((v) => ({ value: v, label: v })) },
     MAX_SECONDS_FIELD,
     { key: 'rounds', label: 'Rounds', options: roundOptions() },
+    winByField(),
     {
       key: 'play',
       label: 'Play as',
@@ -127,7 +138,7 @@ export const build: Mode<S, BuildCfg> = {
       ],
     },
   ],
-  defaultConfig: () => ({ target: 'easy', segments: '3', rounds: '1', play: 'solo', maxs: '15' }),
+  defaultConfig: () => ({ target: 'easy', segments: '3', rounds: '1', play: 'solo', maxs: '15', winby: 'time' }),
   init(ctx) {
     const s = baseState('build', ctx) as S;
     s.cfg = { ...ctx.cfg };
@@ -135,6 +146,8 @@ export const build: Mode<S, BuildCfg> = {
     s.totalRounds = cfgRounds(ctx.cfg.rounds, 1);
     s.results = {};
     s.totalErr = Object.fromEntries(s.players.map((p) => [p.id, 0]));
+    s.roundWins = Object.fromEntries(s.players.map((p) => [p.id, 0]));
+    s.groupWins = {};
     // tag teams need at least two players; players are dealt round-robin in seat order
     const want = Math.min(Number(ctx.cfg.play) || 1, s.players.length);
     const chosen = (['A', 'B'] as const).map((t) => s.players.filter((p) => p.team === t).map((p) => p.id)).filter((g) => g.length);
@@ -172,6 +185,10 @@ export const build: Mode<S, BuildCfg> = {
     s.totalErr[task.pid] += err;
     recordErr(s, task.pid, miss ? Infinity : err);
     if (build.tasks(s).length) return;
+    const roundWinners = awardRound(s.roundWins, s.players.map((p) => {
+      const res = s.results[tid(s, p.id)];
+      return { pid: p.id, errMs: res.miss ? Infinity : res.errMs };
+    }));
     s.revealRows = sortRows(
       s.players.map((p) => {
         const res = s.results[tid(s, p.id)];
@@ -184,6 +201,7 @@ export const build: Mode<S, BuildCfg> = {
           sub: res.segs.map((x) => fmtSec(x / 1000)).join(' + ') + ` = ${fmtSec(res.sumMs / 1000)}`,
           errMs: res.miss ? Infinity : res.errMs,
           tier: revealTier(res.errMs / 1000, res.miss),
+          tag: roundWinners.includes(p.id) ? 'Round win' : undefined,
         };
       }),
     );
@@ -199,8 +217,10 @@ export const build: Mode<S, BuildCfg> = {
     startRound(s);
   },
   summary(s): Summary {
+    const by = cfgWinBy(s.cfg.winby, 'time');
     if (isTag(s)) {
-      const rows = rankBy(s.players, (p) => Math.round(s.groupErr[groupOf(s, p.id)]));
+      const gw = (pid: string) => s.groupWins[String(groupOf(s, pid))] ?? 0;
+      const rows = rankBy(s.players, (p) => winByKey(by, gw(p.id), s.groupErr[groupOf(s, p.id)]));
       return {
         modeId: 'build',
         title: 'Build the Time · Tag teams',
@@ -209,14 +229,17 @@ export const build: Mode<S, BuildCfg> = {
         phase: s.phase,
         reveal: s.phase !== 'play' ? { title: `Round ${s.round}`, rows: s.revealRows } : undefined,
         standings: rows.map((r) => ({
-          ...standing(s, r.id, fmtErrTotal(s.groupErr[groupOf(s, r.id)]), { sub: GROUPS[groupOf(s, r.id)].name }),
+          ...(() => {
+            const w = winByScore(by, gw(r.id), fmtErrTotal(s.groupErr[groupOf(s, r.id)]));
+            return standing(s, r.id, w.score, { sub: `${GROUPS[groupOf(s, r.id)].name} · ${w.sub}` });
+          })(),
           rank: r.rank,
         })),
         winners: s.phase === 'over' ? winnersOf(rows) : [],
         errStats: s.errStats,
       };
     }
-    const rows = rankBy(s.players, (p) => Math.round(s.totalErr[p.id]));
+    const rows = rankBy(s.players, (p) => winByKey(by, s.roundWins[p.id], s.totalErr[p.id]));
     return {
       modeId: 'build',
       title: 'Build the Time',
@@ -224,7 +247,10 @@ export const build: Mode<S, BuildCfg> = {
       info: `Total ${fmtSec(s.targetMs / 1000)} · ${s.segments} segments`,
       phase: s.phase,
       reveal: s.phase !== 'play' ? { title: `Round ${s.round}`, rows: s.revealRows } : undefined,
-      standings: rows.map((r) => ({ ...standing(s, r.id, fmtErrTotal(s.totalErr[r.id])), rank: r.rank })),
+      standings: rows.map((r) => {
+        const w = winByScore(by, s.roundWins[r.id], fmtErrTotal(s.totalErr[r.id]), s.players.length > 1);
+        return { ...standing(s, r.id, w.score, { sub: w.sub }), rank: r.rank };
+      }),
       winners: s.phase === 'over' ? winnersOf(rows) : [],
       errStats: s.errStats,
     };

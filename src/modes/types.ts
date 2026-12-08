@@ -3,12 +3,11 @@ import type { RevealTier } from '../core/score';
 export type ModeId =
   | 'closest'
   | 'survival'
-  | 'knockout'
   | 'guess'
   | 'match'
   | 'build'
+  | 'steady'
   | 'tictactoe'
-  | 'timebomb'
   | 'ladder'
   | 'reaction'
   | 'speedup'
@@ -50,6 +49,8 @@ export interface Task {
   delayMs?: number;
   /** Reaction online: GO comes from the host for everyone at once. */
   syncGo?: boolean;
+  /** Steady Beat: every press of a build task aims for this long. */
+  stepMs?: number;
   /** Guess the Time: the clock stops itself after this long. */
   runMs?: number;
   /** Guess the Time: the clock already ran (shared or someone else pressed); just guess. */

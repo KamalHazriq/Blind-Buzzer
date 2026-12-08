@@ -37,8 +37,8 @@ export function reactTier(ms: number, miss: boolean): RevealTier {
 
 export const reaction: Mode<S, ReactionCfg> = {
   id: 'reaction',
-  title: 'Reaction',
-  blurb: 'Press to get set, wait for GO, press again. Fastest average wins.',
+  title: 'Fastest Click',
+  blurb: 'Reaction race: press to get set, wait for GO, click as fast as you can. Fastest average wins.',
   icon: '⚡',
   solo: true,
   local: [1, 6],
@@ -121,7 +121,7 @@ export const reaction: Mode<S, ReactionCfg> = {
     const rows = rankBy(s.players, (p) => Math.round(s.total[p.id]));
     return {
       modeId: 'reaction',
-      title: 'Reaction',
+      title: 'Fastest Click',
       roundLabel: `Round ${s.round} of ${s.totalRounds}`,
       info: 'Press to get set, then again on GO',
       phase: s.phase,

@@ -1,19 +1,18 @@
 import { build } from './build';
 import { closest } from './closest';
 import { guess } from './guess';
-import { knockout } from './knockout';
 import { ladder } from './ladder';
 import { match } from './match';
 import { reaction } from './reaction';
 import { hotseat } from './hotseat';
 import { party, wireParty } from './party';
 import { speedup } from './speedup';
+import { steady } from './steady';
 import { survival } from './survival';
 import { tictactoe } from './tictactoe';
-import { timebomb } from './timebomb';
 import type { Mode, ModeId, PlayContext, Task, TaskResult } from './types';
 
-export const MODES: Mode[] = [tictactoe, closest, survival, knockout, guess, match, build, timebomb, ladder, reaction, speedup, hotseat, party];
+export const MODES: Mode[] = [tictactoe, closest, survival, guess, match, build, steady, ladder, reaction, speedup, hotseat, party];
 
 export const getMode = (id: string): Mode | undefined => MODES.find((m) => m.id === id);
 
