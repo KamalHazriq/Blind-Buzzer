@@ -99,6 +99,8 @@ export class Room {
   conn: ConnState = 'connecting';
   joinStatus: JoinStatus = 'resolving';
   joinError: string | null = null;
+  /** The host runs a different version of the game (it sent a mode this version does not know). */
+  versionMismatch = false;
   isHost: boolean;
   hostLeft = false;
   readonly playerId: string;
@@ -853,6 +855,15 @@ export class Room {
       this.onReject(msg.intent, msg.reason);
       return;
     }
+    if (msg.t === 'mismatch') {
+      this.hostLastSeen = this.now();
+      if (!this.versionMismatch) {
+        this.versionMismatch = true;
+        this.emit();
+      }
+      return;
+    }
+    if (this.versionMismatch) this.versionMismatch = false;
     this.onSnapshot(msg.state, from);
   }
 

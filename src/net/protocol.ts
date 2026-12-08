@@ -76,7 +76,9 @@ export type HostMsg =
   | { t: 'reject'; intent: string; reason: RejectReason }
   | { t: 'secret'; taskId: string; fuseMs: number }
   | { t: 'go'; taskIds: string[] }
-  | { t: 'ping' };
+  | { t: 'ping' }
+  /** A snapshot in a mode this version does not have: host and this device run different versions. */
+  | { t: 'mismatch'; mode: string };
 
 export type RejectReason = 'name-taken' | 'name-invalid' | 'color-taken' | 'full' | 'started' | 'not-in-room' | 'bad';
 
@@ -311,7 +313,9 @@ export function parseHostMsg(x: unknown): HostMsg | null {
   switch (x.t) {
     case 'snap': {
       const state = parseSnapshot(x.state);
-      return state ? { t: 'snap', state } : null;
+      if (state) return { t: 'snap', state };
+      const mode = isObj(x.state) && isObj(x.state.settings) ? str(x.state.settings.mode, 24) : null;
+      return mode && !MODES.some((m) => m.id === mode) ? { t: 'mismatch', mode } : null;
     }
     case 'reject': {
       const reason = str(x.reason, 24) as RejectReason | null;
