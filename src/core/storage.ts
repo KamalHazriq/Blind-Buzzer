@@ -60,8 +60,8 @@ export interface Settings {
   /** Timer display colour. 'player' uses each player's own colour. */
   ledColor: 'player' | 'red' | 'green' | 'amber' | 'blue';
   theme: 'dark' | 'light' | 'contrast';
-  /** On touch screens, a tap anywhere on the timer screen counts as the button. */
-  tapAnywhere: boolean;
+  /** On touch screens, a tap anywhere on the timer screen counts as the button. Off by default: only the button starts/stops the timer. (Renamed from `tapAnywhere`, which defaulted on.) */
+  tapAnywhereOptIn: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -75,7 +75,7 @@ const DEFAULT_SETTINGS: Settings = {
   soundPack: 'arcade',
   ledColor: 'player',
   theme: 'dark',
-  tapAnywhere: true,
+  tapAnywhereOptIn: false,
 };
 
 export function getSettings(): Settings {
