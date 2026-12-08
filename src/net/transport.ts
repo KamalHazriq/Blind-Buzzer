@@ -47,8 +47,30 @@ export function getDefaultFactory(): Promise<TransportFactory> {
   } catch {
     /* blocked storage */
   }
-  cached ??= local
+  cached ??= (local
     ? import('./broadcastTransport').then((m) => m.broadcastFactory)
-    : import('./trysteroTransport').then((m) => m.trysteroFactory);
+    : import('./trysteroTransport').then((m) => m.trysteroFactory)
+  ).catch((e) => {
+    cached = null;
+    console.error(e);
+    reloadForNewVersion();
+    throw new Error('Could not load online play. Check your connection and reload the page.');
+  });
   return cached;
+}
+
+/**
+ * A lazy chunk fails to load when this page is from an older deploy whose files are gone
+ * (Safari: "Importing a module script failed"). Reload once to pick up the current version.
+ */
+function reloadForNewVersion() {
+  const KEY = 'gutclock:chunkReload';
+  try {
+    const last = Number(sessionStorage.getItem(KEY) || 0);
+    if (Date.now() - last < 30_000) return; // already tried; don't loop
+    sessionStorage.setItem(KEY, String(Date.now()));
+  } catch {
+    return;
+  }
+  location.reload();
 }

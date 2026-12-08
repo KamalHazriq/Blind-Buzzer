@@ -95,33 +95,7 @@ function setBuzzerLabel(b: HTMLButtonElement, label: string) {
 }
 
 export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHandle {
-  const handle = runKind(root, task, opts);
-  if (task.kind === 'stop' || task.kind === 'react' || task.kind === 'build') tapAnywhere(handle);
-  return handle;
-}
-
-/**
- * Touch screens: a tap anywhere on the screen (not on another control) presses the buzzer,
- * so you can play one-handed without aiming. Opt-in from Settings (off by default), and never with a mouse.
- */
-function tapAnywhere(handle: AttemptHandle) {
-  if (!getSettings().tapAnywhereOptIn) return;
-  const onDown = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') return;
-    const bz = handle.el.querySelector<HTMLButtonElement>('.buzzer');
-    const t = e.target as HTMLElement;
-    if (!bz || bz.disabled || !handle.el.isConnected || bz.contains(t) || t.closest('button, a, input, select, textarea, dialog, .topnav, .bar')) return;
-    e.preventDefault();
-    bz.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: e.pointerId, pointerType: e.pointerType, button: 0 }));
-  };
-  document.addEventListener('pointerdown', onDown, true);
-  const stop = () => document.removeEventListener('pointerdown', onDown, true);
-  handle.done.then(stop, stop);
-  const cancel = handle.cancel;
-  handle.cancel = () => {
-    stop();
-    cancel();
-  };
+  return runKind(root, task, opts);
 }
 
 function runKind(root: HTMLElement, task: Task, opts: AttemptOptions): AttemptHandle {
