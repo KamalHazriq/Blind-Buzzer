@@ -102,10 +102,10 @@ export function runAttempt(root: HTMLElement, task: Task, opts: AttemptOptions):
 
 /**
  * Touch screens: a tap anywhere on the screen (not on another control) presses the buzzer,
- * so you can play one-handed without aiming. Off in Settings, and never with a mouse.
+ * so you can play one-handed without aiming. Opt-in from Settings (off by default), and never with a mouse.
  */
 function tapAnywhere(handle: AttemptHandle) {
-  if (!getSettings().tapAnywhere) return;
+  if (!getSettings().tapAnywhereOptIn) return;
   const onDown = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') return;
     const bz = handle.el.querySelector<HTMLButtonElement>('.buzzer');

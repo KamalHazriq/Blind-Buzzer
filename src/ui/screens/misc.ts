@@ -159,7 +159,7 @@ export function renderSettings(root: HTMLElement) {
         ], s.ledColor, (v) => set({ ledColor: v as Settings['ledColor'] })),
         h('div', { class: 'led-preview' }, ledPanel(undefined, '', ledHex(getLastColor() || undefined)).face)),
       h('section', { class: 'card' }, h('h2', { text: 'Gameplay' }),
-        onoff('Tap anywhere to press (touch screens)', s.tapAnywhere, 'tapAnywhere'),
+        onoff('Tap anywhere to press (touch screens)', s.tapAnywhereOptIn, 'tapAnywhereOptIn'),
         segmented('Reduced motion', [{ value: 'auto', label: 'System' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], s.reducedMotion, (v) => set({ reducedMotion: v as Settings['reducedMotion'] }))),
       h('section', { class: 'card' }, h('h2', { text: 'Data' }),
         btn('Reset all data', () => {
