@@ -17,8 +17,8 @@ function pwa(): Plugin {
         scope: './',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#07090c',
-        theme_color: '#07090c',
+        background_color: '#16111f',
+        theme_color: '#16111f',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
@@ -28,7 +28,7 @@ function pwa(): Plugin {
       };
       this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: JSON.stringify(manifest, null, 2) });
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
-      const precache = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', ...files];
+      const precache = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2', ...files];
       const version = Date.now().toString(36);
       const sw = `// generated at build time
 const CACHE = 'gutclock-${version}';

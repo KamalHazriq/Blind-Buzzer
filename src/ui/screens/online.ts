@@ -83,6 +83,7 @@ export function renderOnlineEntry(root: HTMLElement) {
   const createBtn = btn('Create room', async () => {
     const n = needName();
     if (!n) return;
+    const form = [...box.childNodes];
     clear(box);
     box.appendChild(spinner('Finding a free room code…'));
     try {
@@ -90,8 +91,11 @@ export function renderOnlineEntry(root: HTMLElement) {
       const room = await online.create(getPlayerId(), n, color);
       navigate(`#/lobby/${room.code}`);
     } catch (e) {
-      toast((e as Error).message || 'Could not create a room', 'error');
-      navigate('#/online');
+      // put the form back: navigating to this same page would change nothing and leave the spinner up
+      clear(box);
+      box.append(...form);
+      msg.textContent = (e as Error).message || 'Could not create a room. Check your connection and try again.';
+      toast(msg.textContent, 'error');
     }
   }, 'btn btn-primary btn-wide');
   const joinBtn = btn('Join room', () => {
@@ -526,7 +530,8 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
       const bv = boardSummaryEl(sum);
       if (bv && (sum.phase !== 'play' || !task)) top.appendChild(bv);
     }
-    if (key === stageKey) {
+    // after my result, keep it on screen while others finish (only the waiting list changes)
+    if (key === stageKey || (stageKey.startsWith('done:') && key.startsWith('wait:'))) {
       // only refresh the waiting list
       const w = stage.querySelector('.waiting');
       if (w) w.replaceWith(waitingEl(s, g.tasks));
@@ -549,15 +554,18 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
       handle = runAttempt(stage, task, { board: sum.board, playerColor: room.me()?.color, onStart: () => room.reportStart(task.id), waitForGo: task.syncGo ? (cb) => room.onGo(task.id, cb) : undefined });
       const t: Task = task;
       handle.done.then((o) => {
-        room.submitResult(t.id, o.result);
-        if (t.kind === 'pick') return;
-        if (t.kind === 'stop' && t.targetMs !== undefined) recordAttempt(o.signedSec ?? NaN, o.tier === 'miss');
-        clear(stage);
-        stageKey = `done:${t.id}`;
         handle = null;
-        stage.appendChild(outcomeEl(o));
-        if (o.tier) revealSound(o.tier, 600);
-        stage.appendChild(waitingEl(room.state!, room.state!.game?.tasks ?? []));
+        if (t.kind !== 'pick') {
+          if (t.kind === 'stop' && t.targetMs !== undefined) recordAttempt(o.signedSec ?? NaN, o.tier === 'miss');
+          // Show my own result first. Submitting can redraw at once (the host scores locally, and the last
+          // result triggers the reveal), and that reveal must replace this screen, not be painted over by it.
+          clear(stage);
+          stageKey = `done:${t.id}`;
+          stage.appendChild(outcomeEl(o));
+          if (o.tier) revealSound(o.tier, 600);
+          stage.appendChild(waitingEl(room.state!, room.state!.game?.tasks ?? []));
+        }
+        room.submitResult(t.id, o.result);
       });
       return;
     }
@@ -723,8 +731,9 @@ export function renderResults(root: HTMLElement, code: string): () => void {
     if (!played && sum) {
       played = true;
       announce(headline);
-      confetti();
-      if (sum.winners.includes(room.playerId)) {
+      if (sum.winners.length) confetti();
+      if (!sum.winners.length) play('revealOk');
+      else if (sum.winners.includes(room.playerId)) {
         play('gameWinFanfare');
         play('crowdCheer');
       } else play('gameLoseTrombone');

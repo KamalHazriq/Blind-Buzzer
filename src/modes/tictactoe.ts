@@ -35,6 +35,8 @@ interface S extends BaseState {
   line?: number[];
   revealRows: RevealRow[];
   revealNote?: string;
+  /** Both stopped at exactly the same time (to the hundredth): the same two replay the same cell. */
+  redo?: boolean;
 }
 
 const other = (x: Side): Side => (x === 'X' ? 'O' : 'X');
@@ -156,12 +158,21 @@ export const tictactoe: Mode<S, TttCfg> = {
 
     const mine = s.results[`${s.round}:${s.turn}`];
     const theirs = s.results[`${s.round}:${other(s.turn)}`];
+    const tie = Number.isFinite(mine.errMs) && cs(mine.errMs) === cs(theirs.errMs);
     let claimer: Side | null = cs(theirs.errMs) < cs(mine.errMs) ? other(s.turn) : s.turn;
-    if (!Number.isFinite(mine.errMs) && !Number.isFinite(theirs.errMs)) claimer = null;
+    if (tie || (!Number.isFinite(mine.errMs) && !Number.isFinite(theirs.errMs))) claimer = null;
     const rows: RevealRow[] = [
-      stopRow(s, mine.pid, mine, claimer === s.turn ? 'Claims cell' : undefined),
-      stopRow(s, theirs.pid, theirs, claimer === other(s.turn) ? 'Steals cell' : undefined),
+      stopRow(s, mine.pid, mine, tie ? 'Tie' : claimer === s.turn ? 'Claims cell' : undefined),
+      stopRow(s, theirs.pid, theirs, tie ? 'Tie' : claimer === other(s.turn) ? 'Steals cell' : undefined),
     ];
+    if (tie) {
+      // exactly level: nobody takes it, the same two go again on the same cell
+      s.redo = true;
+      s.revealRows = rows;
+      s.revealNote = `Exactly the same time! Cell ${s.picked + 1} again`;
+      s.phase = 'reveal';
+      return;
+    }
     if (claimer) s.owners[s.picked] = claimer;
     for (const side of Object.keys(s.attempters) as Side[]) s.rot[side]++;
     const res = checkBoard(s.owners);
@@ -183,6 +194,11 @@ export const tictactoe: Mode<S, TttCfg> = {
     s.results = {};
     s.revealRows = [];
     s.phase = 'play';
+    if (s.redo) {
+      s.redo = false;
+      s.stage = 'attempt';
+      return;
+    }
     s.turn = other(s.turn);
     s.stage = 'pick';
     s.picked = -1;

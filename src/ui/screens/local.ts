@@ -301,6 +301,10 @@ export function renderLocalPlay(root: HTMLElement): () => void {
     );
     announce(headline);
     if (sum.winners.length) confetti();
+    if (!names.length && !g.solo) {
+      play('revealOk'); // a draw: no fanfare
+      return;
+    }
     if (names.length && (!g.solo || sum.modeId === 'survival')) play(sum.winners.includes(owner) || !g.solo ? 'gameWinFanfare' : 'gameLoseTrombone');
     else play('gameWinFanfare');
     play('crowdCheer');

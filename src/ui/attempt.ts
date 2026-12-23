@@ -536,7 +536,7 @@ export function boardEl(board: BoardView, pickable: number[] | null, onPick?: (i
           ...(can ? { type: 'button' } : {}),
         },
       },
-      h('span', { class: 'cell-owner', text: c.owner ?? '' }),
+      c.owner ? h('span', { class: 'cell-owner', text: c.owner }) : null,
       h('span', { class: 'cell-target', text: `${cellTime(c.target)}s` }),
     );
     if (can && onPick) cell.addEventListener('click', () => onPick(i));
