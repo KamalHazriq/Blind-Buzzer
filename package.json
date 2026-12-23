@@ -1,8 +1,8 @@
 {
-  "name": "gut-clock",
+  "name": "blind-buzzer",
   "private": true,
   "version": "1.0.0",
-  "description": "Gut Clock: a blind timer party game. Watch it, lose it, stop it by feel.",
+  "description": "Buzzer Game Online: a blind timer party game. Start the clock blind, stop it by feel.",
   "type": "module",
   "scripts": {
     "dev": "vite",

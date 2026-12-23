@@ -7,13 +7,12 @@ import { getSettings } from './core/storage';
 
 export type SfxEvent =
   // round
-  | 'roundIntro' | 'countdownBeep' | 'go' | 'tick' | 'hideWhoosh' | 'runningLoop'
+  | 'roundIntro' | 'go' | 'runningLoop'
   // buzzer and results
   | 'buzzPress' | 'drumRoll' | 'revealPerfect' | 'revealGreat' | 'revealGood' | 'revealOk' | 'revealMiss'
-  | 'newBest' | 'crowdGroan' | 'crowdCheer'
+  | 'crowdGroan' | 'crowdCheer'
   // game events
-  | 'eliminated' | 'lifeLost' | 'suddenDeath' | 'bombHoldLoop' | 'bombExplode' | 'bombPass' | 'cellClaimed'
-  | 'cellFailed' | 'teamPoint' | 'roundWin' | 'gameWinFanfare' | 'gameLoseTrombone' | 'streakUp'
+  | 'eliminated' | 'cellClaimed' | 'cellFailed' | 'teamPoint' | 'roundWin' | 'gameWinFanfare' | 'gameLoseTrombone'
   | 'achievementUnlocked' | 'dailyComplete'
   // lobby and ui
   | 'playerJoin' | 'playerLeave' | 'readyOn' | 'readyOff' | 'hostHandover' | 'startCountdown' | 'crownChange'
@@ -29,7 +28,7 @@ const CATEGORY: Partial<Record<SfxEvent, SfxCategory>> = {
 export const categoryOf = (e: SfxEvent): SfxCategory => CATEGORY[e] ?? 'game';
 
 const VIBRATE: Partial<Record<SfxEvent, number | number[]>> = {
-  buzzPress: 25, revealPerfect: [40, 40, 40, 40, 120], revealMiss: [120], bombExplode: [300, 60, 200],
+  buzzPress: 25, revealPerfect: [40, 40, 40, 40, 120], revealMiss: [120],
   eliminated: [200], go: 30, cellClaimed: 30, gameWinFanfare: [60, 40, 60, 40, 160], error: [60, 40, 60],
 };
 
@@ -158,12 +157,9 @@ type Recipe = (c: AudioContext, d: AudioNode, t: number, p: number) => void;
 const arp = (notes: number[], step: number, dur: number, type: OscillatorType = 'triangle', gain = 0.22): Recipe => (c, d, t, p) =>
   notes.forEach((n, i) => tone(c, d, N(n) * p, t + i * step, dur, { type, gain }));
 
-const R: Record<Exclude<SfxEvent, 'runningLoop' | 'bombHoldLoop'>, Recipe> = {
+const R: Record<Exclude<SfxEvent, 'runningLoop'>, Recipe> = {
   roundIntro: arp([0, 4, 7], 0.09, 0.18, 'square', 0.12),
-  countdownBeep: (c, d, t, p) => tone(c, d, 660 * p, t, 0.12, { type: 'square', gain: 0.14 }),
   go: (c, d, t, p) => tone(c, d, 990 * p, t, 0.35, { type: 'square', gain: 0.16 }),
-  tick: (c, d, t) => noise(c, d, t, 0.03, { filter: 'highpass', f: 4000, gain: 0.12 }),
-  hideWhoosh: (c, d, t) => noise(c, d, t, 0.45, { filter: 'bandpass', f: 3000, to: 300, q: 2, gain: 0.25, attack: 0.05 }),
   buzzPress: (c, d, t, p) => {
     tone(c, d, 180 * p, t, 0.12, { type: 'square', gain: 0.22, to: 120 });
     noise(c, d, t, 0.04, { filter: 'highpass', f: 2500, gain: 0.25 });
@@ -182,7 +178,6 @@ const R: Record<Exclude<SfxEvent, 'runningLoop' | 'bombHoldLoop'>, Recipe> = {
     [0, -1, -2].forEach((n, i) => tone(c, d, N(n - 12) * p, t + i * 0.28, 0.26, { type: 'sawtooth', gain: 0.12 }));
     tone(c, d, N(-15) * p, t + 0.84, 0.6, { type: 'sawtooth', gain: 0.12, vibrato: 8 });
   },
-  newBest: (c, d, t, p) => [0, 7, 12].forEach((n) => tone(c, d, N(n + 12) * p, t, 1.0, { gain: 0.12 })),
   crowdGroan: (c, d, t) => {
     noise(c, d, t, 1.1, { filter: 'bandpass', f: 500, to: 200, q: 4, gain: 0.25, attack: 0.15 });
     tone(c, d, 160, t, 1.0, { type: 'sawtooth', to: 90, gain: 0.05, attack: 0.1 });
@@ -192,15 +187,6 @@ const R: Record<Exclude<SfxEvent, 'runningLoop' | 'bombHoldLoop'>, Recipe> = {
     tone(c, d, 600 * p, t, 0.5, { type: 'sawtooth', to: 80, gain: 0.15 });
     tone(c, d, 60, t + 0.5, 0.3, { gain: 0.4, to: 40 });
   },
-  lifeLost: (c, d, t, p) => tone(c, d, 400 * p, t, 0.3, { type: 'square', to: 200, gain: 0.12 }),
-  suddenDeath: (c, d, t, p) => {
-    for (let i = 0; i < 4; i++) tone(c, d, (i % 2 ? 700 : 900) * p, t + i * 0.16, 0.14, { type: 'square', gain: 0.12 });
-  },
-  bombExplode: (c, d, t) => {
-    noise(c, d, t, 1.2, { filter: 'lowpass', f: 3000, to: 100, gain: 0.6 });
-    tone(c, d, 90, t, 1.0, { to: 30, gain: 0.6 });
-  },
-  bombPass: (c, d, t, p) => tone(c, d, 520 * p, t, 0.12, { type: 'triangle', to: 780, gain: 0.18 }),
   cellClaimed: (c, d, t, p) => {
     tone(c, d, N(7, 880) * p, t, 0.08, { type: 'square', gain: 0.1 });
     tone(c, d, N(12, 880) * p, t + 0.08, 0.25, { type: 'square', gain: 0.1 });
@@ -214,7 +200,6 @@ const R: Record<Exclude<SfxEvent, 'runningLoop' | 'bombHoldLoop'>, Recipe> = {
   },
   gameLoseTrombone: (c, d, t, p) =>
     [0, -1, -2, -3].forEach((n, i) => tone(c, d, N(n - 5, 220) * p, t + i * 0.35, i === 3 ? 0.9 : 0.32, { type: 'sawtooth', gain: 0.12, vibrato: i === 3 ? 6 : 0 })),
-  streakUp: arp([0, 2, 4, 7], 0.05, 0.15, 'triangle', 0.15),
   achievementUnlocked: (c, d, t, p) => [12, 19, 24].forEach((n, i) => tone(c, d, N(n) * p, t + i * 0.1, 0.8, { gain: 0.12 })),
   dailyComplete: arp([0, 7, 12, 19], 0.1, 0.4, 'triangle', 0.15),
   playerJoin: (c, d, t, p) => tone(c, d, 500 * p, t, 0.15, { type: 'triangle', to: 900, gain: 0.15 }),
@@ -255,8 +240,8 @@ export function vibrate(e: SfxEvent) {
 
 /** Play a one-shot. Other players' events should pass volume ~0.4. */
 export function play(e: SfxEvent, opts: PlayOpts = {}) {
-  if (e === 'runningLoop' || e === 'bombHoldLoop') {
-    startLoop(e);
+  if (e === 'runningLoop') {
+    startLoop();
     return;
   }
   if ((opts.volume ?? 1) >= 0.99) vibrate(e);
@@ -283,28 +268,26 @@ export function play(e: SfxEvent, opts: PlayOpts = {}) {
 let loop: { stop: () => void } | null = null;
 
 /**
- * Constant loops. They never change speed or pitch, so they carry no timing information.
- * runningLoop: very quiet low pulse. bombHoldLoop: steady ticking.
+ * The running clock's very quiet low pulse. Irregular on purpose, so it carries no timing information.
  */
-export function startLoop(e: 'runningLoop' | 'bombHoldLoop'): { stop: () => void } {
+export function startLoop(): { stop: () => void } {
   stopLoop();
-  const { ok, vol } = allowed(e);
+  const { ok, vol } = allowed('runningLoop');
   const c = ctx();
   if (!ok || !c || !master) return { stop() {} };
   master.gain.value = vol;
   const g = c.createGain();
-  g.gain.value = e === 'runningLoop' ? 0.05 : 0.12;
+  g.gain.value = 0.05;
   g.connect(master);
-  // irregular jitter on the running pulse so it cannot be used as a metronome
-  const period = e === 'runningLoop' ? 0.37 : 0.25;
+  // irregular jitter so the pulse cannot be used as a metronome
+  const period = 0.37;
   let stopped = false;
   let next = c.currentTime + 0.05;
   const schedule = () => {
     if (stopped) return;
     while (next < c.currentTime + 0.3) {
-      if (e === 'runningLoop') tone(c, g, 70, next, 0.3, { gain: 0.5, attack: 0.08 });
-      else noise(c, g, next, 0.03, { filter: 'highpass', f: 3000, gain: 0.6 });
-      next += e === 'runningLoop' ? period * (0.6 + Math.random() * 0.8) : period;
+      tone(c, g, 70, next, 0.3, { gain: 0.5, attack: 0.08 });
+      next += period * (0.6 + Math.random() * 0.8);
     }
   };
   schedule();
@@ -327,6 +310,6 @@ export function stopLoop() {
 
 export const SOUND_TESTS: Record<SfxCategory, SfxEvent[]> = {
   ui: ['uiClick', 'playerJoin', 'copySuccess', 'crownChange'],
-  game: ['go', 'buzzPress', 'revealPerfect', 'revealMiss', 'bombExplode', 'gameWinFanfare'],
+  game: ['go', 'buzzPress', 'revealPerfect', 'revealMiss', 'eliminated', 'gameWinFanfare'],
   crowd: ['crowdCheer', 'crowdGroan'],
 };

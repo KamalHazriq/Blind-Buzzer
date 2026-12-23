@@ -55,10 +55,10 @@ export function sortedPlayers(state: LobbyState): LobbyPlayer[] {
   return Object.values(state.players).sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
 }
 
-/** Can this name/color be used by `self` in this room? Used by the join form and by the host. */
 /** Connected players who are not set to watch. */
 export const playingPlayers = (s: LobbyState) => sortedPlayers(s).filter((p) => p.connected && !p.watch);
 
+/** Can this name/color be used by `self` in this room? Used by the join form and by the host. */
 export function validateProfile(
   state: LobbyState,
   selfId: string,
@@ -106,7 +106,6 @@ export class Room {
   readonly playerId: string;
   /** Optimistic profile: shown at once, confirmed or reverted by the host. */
   pending: { name?: string; color?: string } = {};
-  secrets: Record<string, number> = {};
   submitted = new Set<string>();
   lastEvent: { type: RoomEvent; text?: string; at: number } | null = null;
 
@@ -216,6 +215,8 @@ export class Room {
     this.intervals.forEach(clearInterval);
     this.intervals = [];
     if (this.revealTimer) clearTimeout(this.revealTimer);
+    this.resetGo();
+    this.goWaiters.clear();
     this.transport.leave();
     this.listeners.clear();
     this.eventListeners.clear();
@@ -239,7 +240,7 @@ export class Room {
     return { ...p, ...this.pending };
   }
 
-  /** My current task (with private bomb fuse merged in), or null. */
+  /** My current task, or null once I have submitted it. */
   myTask(): Task | null {
     const g = this.state?.game;
     if (!g || this.state?.status !== 'playing') return null;
@@ -248,13 +249,7 @@ export class Room {
       return t && !this.submitted.has(t.id) ? t : null;
     }
     const t = g.tasks.find((x) => x.pid === this.playerId);
-    if (!t || this.submitted.has(t.id)) return null;
-    if (t.kind === 'hold') {
-      const f = this.secrets[t.id];
-      if (f === undefined) return { ...t, fuseMs: undefined };
-      return { ...t, fuseMs: f };
-    }
-    return t;
+    return t && !this.submitted.has(t.id) ? t : null;
   }
 
   canStart(): { ok: boolean; reason?: string } {
@@ -673,7 +668,7 @@ export class Room {
     s.game = {
       gameNo: s.game?.gameNo ?? 1,
       summary,
-      tasks: tasks.map(({ fuseMs: _f, ...pub }) => pub),
+      tasks,
       live: { ...this.live },
     };
     if (this.gs.phase === 'reveal') {
@@ -689,12 +684,6 @@ export class Room {
     }
     if (this.gs.phase === 'over') this.finishGame(summary);
     this.commit();
-    // private info: the remaining fuse goes only to the player whose turn it is
-    for (const t of tasks) {
-      if (t.fuseMs === undefined || t.pid === this.playerId) continue;
-      const peer = s.players[t.pid]?.peer;
-      if (peer) this.transport.send({ t: 'secret', taskId: t.id, fuseMs: t.fuseMs }, peer);
-    }
   }
 
   private finishGame(summary: LobbyState['game'] extends infer G ? G extends { summary: infer S } ? S : never : never) {
@@ -842,11 +831,6 @@ export class Room {
       this.hostLastSeen = this.now();
       return;
     }
-    if (msg.t === 'secret') {
-      this.secrets[msg.taskId] = msg.fuseMs;
-      this.emit();
-      return;
-    }
     if (msg.t === 'go') {
       if (from === this.expectedHostPeer || !this.expectedHostPeer) this.deliverGo(msg.taskIds);
       return;
@@ -903,7 +887,6 @@ export class Room {
       if (crownHolders(next).join(',') !== prevCrown) this.event('crownChange');
       if (prevStatus !== 'playing' && next.status === 'playing') {
         this.submitted.clear();
-        this.secrets = {};
         this.goSeen.clear();
         this.event('gameStart');
       }

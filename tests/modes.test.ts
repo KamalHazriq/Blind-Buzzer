@@ -283,6 +283,26 @@ describe('modes', () => {
     expect(new Set(b.cells).size).toBe(9);
   });
 
+  it('tic tac toe: exactly the same time replays the same cell', () => {
+    const m = getMode('tictactoe')!;
+    const s: any = m.init({ players: P(2), cfg: {}, seed: 1, teams: false, online: false });
+    m.submit(s, m.tasks(s)[0].id, { cell: 4 });
+    // both 0.12 s off, one early and one late: a tie to the hundredth
+    for (const t of m.tasks(s)) m.submit(s, t.id, { elapsedMs: t.targetMs! + (t.pid === 'p0' ? 120 : -124) });
+    expect(s.owners[4]).toBe(null);
+    expect(m.summary(s).reveal!.note).toMatch(/same time/);
+    m.next(s);
+    const again = m.tasks(s);
+    expect(again.length).toBe(2);
+    expect(again[0].label).toMatch(/^Cell 5:/);
+    expect(s.turn).toBe('X');
+    for (const t of again) m.submit(s, t.id, { elapsedMs: t.targetMs! + (t.pid === 'p0' ? 300 : 20) });
+    expect(s.owners[4]).toBe('O');
+    m.next(s);
+    expect(s.turn).toBe('O');
+    expect(s.stage).toBe('pick');
+  });
+
   it('tic tac toe: a dead board ends the game as a draw', () => {
     expect(checkBoard(['X', 'O', 'X', null, 'O', null, 'O', 'X', null]).winner).toBe(null);
     expect(checkBoard(['X', 'O', 'X', 'X', 'O', null, 'O', 'X', 'O']).winner).toBe('draw');

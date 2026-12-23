@@ -74,7 +74,7 @@ function route() {
     case undefined:
       return renderHome(app);
     case 'setup':
-      return renderSetup(app, b ?? 'closest');
+      return renderSetup(app, b ?? 'closest', params.has('solo'));
     case 'play':
       cleanup = renderLocalPlay(app);
       return;

@@ -1,4 +1,5 @@
 /** Local stats, personal bests and achievements. */
+import { DEFAULTS } from '../config';
 import { storage } from '../core/storage';
 import type { ModeId, Summary } from '../modes/types';
 
@@ -28,12 +29,12 @@ export interface Achievement {
 
 export const ACHIEVEMENTS: Achievement[] = [
   { id: 'first_stop', title: 'First Stop', desc: 'Stop the clock once', icon: '⏱️' },
-  { id: 'first_perfect', title: 'Bullseye', desc: 'Hit a perfect 0.00', icon: '🎯' },
+  { id: 'first_perfect', title: 'Bullseye', desc: 'Hit a perfect stop (within 0.02 s)', icon: '🎯' },
   { id: 'perfect_3', title: 'Hat Trick', desc: '3 perfect hits in a row', icon: '🎩' },
   { id: 'great_10', title: 'Metronome', desc: '10 attempts within 0.10 s', icon: '🎼' },
   { id: 'survive_10', title: 'Still Ticking', desc: 'Survive 10 rounds in Survival', icon: '🫀' },
   { id: 'win_ttt', title: 'Three in a Row', desc: 'Win Tic Tac Toe', icon: '⌗' },
-  { id: 'ladder_clean', title: 'Smooth Climb', desc: 'Finish the Time Ladder under 2.00 s total error', icon: '🪜' },
+  { id: 'ladder_clean', title: 'Smooth Climb', desc: 'Climb the Time Ladder to 10 s or higher with under 2.00 s total error', icon: '🪜' },
   { id: 'daily_first', title: 'Daily Habit', desc: 'Play a Daily Challenge', icon: '📅' },
   { id: 'streak_7', title: 'Week of Feel', desc: 'Reach a 7 day daily streak', icon: '🔥' },
   { id: 'win_online', title: 'Room Champion', desc: 'Win a game in an online room', icon: '👑' },
@@ -64,7 +65,8 @@ export function recordAttempt(signedErrSec: number, miss: boolean) {
     s.scored++;
     const bin = Math.max(0, Math.min(10, Math.round(signedErrSec * 10) + 5));
     s.bias[bin]++;
-    if (abs < 0.01) {
+    // same line as the Perfect grade shown after a stop
+    if (abs < DEFAULTS.perfectMs / 1000) {
       s.perfects++;
       s.perfectRun++;
       unlock('first_perfect');
@@ -79,7 +81,7 @@ export function recordAttempt(signedErrSec: number, miss: boolean) {
 }
 
 /** Score for the personal top 10 of a finished game, from my point of view. */
-export function recordGame(modeId: ModeId, summary: Summary, myId: string, opts: { online?: boolean; survivedRounds?: number } = {}) {
+export function recordGame(modeId: ModeId, summary: Summary, myId: string, opts: { online?: boolean } = {}) {
   const s = getStats();
   const row = summary.standings.find((r) => r.pid === myId);
   if (!row) return;
@@ -92,11 +94,22 @@ export function recordGame(modeId: ModeId, summary: Summary, myId: string, opts:
     label = `${value} rounds`;
     higherBetter = true;
     if (value >= 10) unlock('survive_10');
+  } else if (modeId === 'reaction') {
+    // Fastest Click has no time error: its score is the average reaction time
+    value = parseInt(row.score, 10);
+    if (!Number.isFinite(value)) return;
+    label = `${value} ms average`;
+  } else if (/^-?\d+ pts$/.test(row.score)) {
+    // points modes (Speed Up, Hot Seat, Party)
+    value = parseInt(row.score, 10);
+    label = `${value} points`;
+    higherBetter = true;
   } else {
     const e = summary.errStats[myId];
-    value = e && e.n ? e.sum : 99;
+    if (!e || !e.n) return;
+    value = e.sum;
     label = `${value.toFixed(2)} s total error`;
-    if (modeId === 'ladder' && e && e.n === 10 && e.sum < 2) unlock('ladder_clean');
+    if (modeId === 'ladder' && e.n >= 10 && e.sum < 2) unlock('ladder_clean');
   }
   if (won && summary.standings.length > 1) {
     if (modeId === 'tictactoe') unlock('win_ttt');

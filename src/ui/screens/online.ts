@@ -83,6 +83,7 @@ export function renderOnlineEntry(root: HTMLElement) {
   const createBtn = btn('Create room', async () => {
     const n = needName();
     if (!n) return;
+    const form = [...box.childNodes];
     clear(box);
     box.appendChild(spinner('Finding a free room code…'));
     try {
@@ -90,8 +91,11 @@ export function renderOnlineEntry(root: HTMLElement) {
       const room = await online.create(getPlayerId(), n, color);
       navigate(`#/lobby/${room.code}`);
     } catch (e) {
-      toast((e as Error).message || 'Could not create a room', 'error');
-      navigate('#/online');
+      // put the form back: navigating to this same page would change nothing and leave the spinner up
+      clear(box);
+      box.append(...form);
+      msg.textContent = (e as Error).message || 'Could not create a room. Check your connection and try again.';
+      toast(msg.textContent, 'error');
     }
   }, 'btn btn-primary btn-wide');
   const joinBtn = btn('Join room', () => {
@@ -517,7 +521,7 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
 
     const task = room.myTask();
     if (sum.modeId === 'guess' || sum.modeId === 'party') pressCue(g, room.playerId);
-    const key = sum.phase === 'reveal' ? `reveal:${sum.roundLabel}:${sum.reveal?.title}:${sum.reveal?.note}` : task ? `task:${task.id}:${task.fuseMs ?? ''}` : `wait:${g.tasks.map((t) => t.id).join(',')}`;
+    const key = sum.phase === 'reveal' ? `reveal:${sum.roundLabel}:${sum.reveal?.title}:${sum.reveal?.note}` : task ? `task:${task.id}` : `wait:${g.tasks.map((t) => t.id).join(',')}`;
     clear(arena);
     const live = liveClocksEl(s, room.playerId);
     if (live) arena.appendChild(live);
@@ -526,7 +530,8 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
       const bv = boardSummaryEl(sum);
       if (bv && (sum.phase !== 'play' || !task)) top.appendChild(bv);
     }
-    if (key === stageKey) {
+    // after my result, keep it on screen while others finish (only the waiting list changes)
+    if (key === stageKey || (stageKey.startsWith('done:') && key.startsWith('wait:'))) {
       // only refresh the waiting list
       const w = stage.querySelector('.waiting');
       if (w) w.replaceWith(waitingEl(s, g.tasks));
@@ -549,15 +554,18 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
       handle = runAttempt(stage, task, { board: sum.board, playerColor: room.me()?.color, onStart: () => room.reportStart(task.id), waitForGo: task.syncGo ? (cb) => room.onGo(task.id, cb) : undefined });
       const t: Task = task;
       handle.done.then((o) => {
-        room.submitResult(t.id, o.result);
-        if (t.kind === 'pick') return;
-        if (t.kind === 'stop' && t.targetMs !== undefined) recordAttempt(o.signedSec ?? NaN, o.tier === 'miss');
-        clear(stage);
-        stageKey = `done:${t.id}`;
         handle = null;
-        stage.appendChild(outcomeEl(o));
-        if (o.tier) revealSound(o.tier, 600);
-        stage.appendChild(waitingEl(room.state!, room.state!.game?.tasks ?? []));
+        if (t.kind !== 'pick') {
+          if (t.kind === 'stop' && t.targetMs !== undefined) recordAttempt(o.signedSec ?? NaN, o.tier === 'miss');
+          // Show my own result first. Submitting can redraw at once (the host scores locally, and the last
+          // result triggers the reveal), and that reveal must replace this screen, not be painted over by it.
+          clear(stage);
+          stageKey = `done:${t.id}`;
+          stage.appendChild(outcomeEl(o));
+          if (o.tier) revealSound(o.tier, 600);
+          stage.appendChild(waitingEl(room.state!, room.state!.game?.tasks ?? []));
+        }
+        room.submitResult(t.id, o.result);
       });
       return;
     }
@@ -579,10 +587,6 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
   };
 }
 
-/**
- * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a steady lamp;
- * times appear for everyone at the reveal, so nobody gets a cue from another player's stop.
- */
 /** Guess the Time, taking turns: sound when the presser starts and stops, so everyone can time it. */
 let pressSeen: string | null = null;
 function pressCue(g: NonNullable<LobbyState['game']>, me: string) {
@@ -599,6 +603,10 @@ function pressCue(g: NonNullable<LobbyState['game']>, me: string) {
   }
 }
 
+/**
+ * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a steady lamp;
+ * times appear for everyone at the reveal, so nobody gets a cue from another player's stop.
+ */
 function liveClocksEl(s: LobbyState, me: string) {
   const g = s.game;
   if (!g) return null;
@@ -665,10 +673,10 @@ function revealCue(sum: Summary, me: string) {
   const rows = sum.reveal?.rows ?? [];
   play('drumRoll', { volume: 0.6 });
   setTimeout(() => {
-    if (rows.some((r) => r.tag === 'Eliminated')) play('eliminated', { volume: rows.find((r) => r.tag === 'Eliminated')!.pid === me ? 1 : 0.4 });
-    else if (rows.some((r) => r.tag === 'Life lost')) play('lifeLost');
-    else if (rows.some((r) => r.tag === 'Sudden death')) play('suddenDeath');
+    const out = rows.filter((r) => r.tag === 'Out' || r.tag === 'Outside');
+    if (out.length) play('eliminated', { volume: out.some((r) => r.pid === me) ? 1 : 0.4 });
     else if (rows.some((r) => r.tag === 'Claims cell' || r.tag === 'Steals cell')) play('cellClaimed');
+    else if (sum.modeId === 'tictactoe' && rows.some((r) => r.tag === 'Tie')) play('revealOk');
     else if (sum.modeId === 'tictactoe') play('cellFailed');
     else if (rows.some((r) => r.tag === 'Wins duel')) play('teamPoint');
     else if (rows[0]?.pid === me) play('roundWin');
@@ -723,8 +731,9 @@ export function renderResults(root: HTMLElement, code: string): () => void {
     if (!played && sum) {
       played = true;
       announce(headline);
-      confetti();
-      if (sum.winners.includes(room.playerId)) {
+      if (sum.winners.length) confetti();
+      if (!sum.winners.length) play('revealOk');
+      else if (sum.winners.includes(room.playerId)) {
         play('gameWinFanfare');
         play('crowdCheer');
       } else play('gameLoseTrombone');

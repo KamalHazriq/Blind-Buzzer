@@ -162,26 +162,26 @@ export async function shareResultImage(sum: Summary, headline: string, appName: 
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
   const bg = g.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#0a1410'); bg.addColorStop(1, '#05070a');
+  bg.addColorStop(0, '#241a33'); bg.addColorStop(1, '#16111f');
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
-  const font = (w: number, s: number) => `${w} ${s}px Inter, system-ui, sans-serif`;
-  g.fillStyle = '#5dff7a'; g.font = font(800, 40); g.fillText(appName.toUpperCase(), 80, 120);
-  g.fillStyle = '#8b9aa8'; g.font = font(600, 36); g.fillText(sum.title, 80, 180);
-  g.fillStyle = '#eef3f6'; g.font = font(900, 84);
+  const font = (w: number, s: number) => `${w} ${s}px Archivo, system-ui, sans-serif`;
+  g.fillStyle = '#ffc94a'; g.font = font(800, 40); g.fillText(appName, 80, 120);
+  g.fillStyle = '#a99db8'; g.font = font(600, 36); g.fillText(sum.title, 80, 180);
+  g.fillStyle = '#f6eee3'; g.font = font(900, 84);
   wrap(g, headline, 80, 300, W - 160, 92);
   let y = 470;
   for (const r of sum.standings.slice(0, 8)) {
     const hex = colorById(r.color).hex;
-    g.fillStyle = r.rank === 1 ? 'rgba(255,216,77,0.12)' : 'rgba(255,255,255,0.05)';
+    g.fillStyle = r.rank === 1 ? 'rgba(255,201,74,0.16)' : 'rgba(246,238,227,0.06)';
     roundRect(g, 60, y - 62, W - 120, 96, 24); g.fill();
-    g.fillStyle = '#8b9aa8'; g.font = font(800, 40); g.fillText(String(r.rank), 96, y);
+    g.fillStyle = '#a99db8'; g.font = font(800, 40); g.fillText(String(r.rank), 96, y);
     g.fillStyle = hex; g.beginPath(); g.arc(190, y - 14, 30, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#061008'; g.font = font(900, 32); g.textAlign = 'center'; g.fillText(r.name.slice(0, 1).toUpperCase(), 190, y - 2); g.textAlign = 'left';
-    g.fillStyle = '#eef3f6'; g.font = font(700, 42); g.fillText(r.name, 245, y);
+    g.fillStyle = '#f6eee3'; g.font = font(700, 42); g.fillText(r.name, 245, y);
     g.textAlign = 'right'; g.font = font(800, 40); g.fillText(r.score, W - 96, y); g.textAlign = 'left';
     y += 112;
   }
-  g.fillStyle = '#8b9aa8'; g.font = font(600, 30); g.fillText(location.host + location.pathname, 80, H - 70);
+  g.fillStyle = '#a99db8'; g.font = font(600, 30); g.fillText(location.host + location.pathname, 80, H - 70);
   const blob: Blob | null = await new Promise((res) => c.toBlob(res, 'image/png'));
   if (!blob) return;
   const file = new File([blob], 'result.png', { type: 'image/png' });
