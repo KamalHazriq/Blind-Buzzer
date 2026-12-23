@@ -247,7 +247,7 @@ function stopLike(root: HTMLElement, task: Task, opts: AttemptOptions, isGuess: 
     play('go');
     status.textContent = autoRun !== null ? 'Running blind. It will buzz when it stops' : 'Running blind. Stop by feel';
     announce(autoRun !== null ? 'Running. Count in your head until it buzzes.' : 'Running. Stop by feel.');
-    startLoop('runningLoop');
+    startLoop();
     opts.onStart?.();
     timers.push(setTimeout(() => stop(performance.now(), true), autoAt + 50));
     raf = requestAnimationFrame(draw);
@@ -440,7 +440,9 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
   let t0 = 0;
   let running = false;
   let total = 0;
+  let cap: ReturnType<typeof setTimeout> | undefined;
   const cleanup = () => {
+    clearTimeout(cap);
     stopLoop();
     document.removeEventListener('keydown', onKey, true);
   };
@@ -455,10 +457,15 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
       bz.classList.add('live');
       face.classList.add('running');
       play('go');
-      startLoop('runningLoop');
+      startLoop();
       status.textContent = `${word} ${segs.length + 1} of ${n}${aim}: running`;
+      // a segment left running stops itself once the whole build is past its limit (a miss)
+      cap = setTimeout(() => running && press(t0 + task.maxMs - total), Math.max(0, task.maxMs - total) + 50);
       return;
     }
+    // a stop this soon after the start is an accidental double press
+    if (now - t0 < 150 && now - t0 < task.maxMs - total) return;
+    clearTimeout(cap);
     const seg = Math.max(0, now - t0);
     running = false;
     markBuzz();
@@ -470,6 +477,7 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
     pips.children[segs.length - 1]?.classList.add('done');
     bz.classList.remove('live');
     if (segs.length >= n || total >= task.maxMs) {
+      bz.disabled = true;
       const sum = segs.reduce((a, b) => a + b, 0);
       const miss = sum >= task.maxMs || segs.length < n;
       while (segs.length < n) segs.push(0);
@@ -503,12 +511,14 @@ function buildAttempt(root: HTMLElement, task: Task, onStart?: () => void, color
   };
   bz.addEventListener('pointerdown', (e) => {
     const now = performance.now();
+    if (e.button !== undefined && e.button > 0) return;
     e.preventDefault();
     press(now);
   });
   const onKey = (e: KeyboardEvent) => {
     if (!isTrigger(e)) return;
     const now = performance.now();
+    if (bz.disabled) return;
     e.preventDefault();
     press(now);
   };

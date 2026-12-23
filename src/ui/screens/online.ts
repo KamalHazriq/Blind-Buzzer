@@ -521,7 +521,7 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
 
     const task = room.myTask();
     if (sum.modeId === 'guess' || sum.modeId === 'party') pressCue(g, room.playerId);
-    const key = sum.phase === 'reveal' ? `reveal:${sum.roundLabel}:${sum.reveal?.title}:${sum.reveal?.note}` : task ? `task:${task.id}:${task.fuseMs ?? ''}` : `wait:${g.tasks.map((t) => t.id).join(',')}`;
+    const key = sum.phase === 'reveal' ? `reveal:${sum.roundLabel}:${sum.reveal?.title}:${sum.reveal?.note}` : task ? `task:${task.id}` : `wait:${g.tasks.map((t) => t.id).join(',')}`;
     clear(arena);
     const live = liveClocksEl(s, room.playerId);
     if (live) arena.appendChild(live);
@@ -587,10 +587,6 @@ export function renderOnlineGame(root: HTMLElement, code: string): () => void {
   };
 }
 
-/**
- * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a steady lamp;
- * times appear for everyone at the reveal, so nobody gets a cue from another player's stop.
- */
 /** Guess the Time, taking turns: sound when the presser starts and stops, so everyone can time it. */
 let pressSeen: string | null = null;
 function pressCue(g: NonNullable<LobbyState['game']>, me: string) {
@@ -607,6 +603,10 @@ function pressCue(g: NonNullable<LobbyState['game']>, me: string) {
   }
 }
 
+/**
+ * Everyone's clock, side by side. Clocks are blind, so a running clock shows dashes and a steady lamp;
+ * times appear for everyone at the reveal, so nobody gets a cue from another player's stop.
+ */
 function liveClocksEl(s: LobbyState, me: string) {
   const g = s.game;
   if (!g) return null;
@@ -673,10 +673,10 @@ function revealCue(sum: Summary, me: string) {
   const rows = sum.reveal?.rows ?? [];
   play('drumRoll', { volume: 0.6 });
   setTimeout(() => {
-    if (rows.some((r) => r.tag === 'Eliminated')) play('eliminated', { volume: rows.find((r) => r.tag === 'Eliminated')!.pid === me ? 1 : 0.4 });
-    else if (rows.some((r) => r.tag === 'Life lost')) play('lifeLost');
-    else if (rows.some((r) => r.tag === 'Sudden death')) play('suddenDeath');
+    const out = rows.filter((r) => r.tag === 'Out' || r.tag === 'Outside');
+    if (out.length) play('eliminated', { volume: out.some((r) => r.pid === me) ? 1 : 0.4 });
     else if (rows.some((r) => r.tag === 'Claims cell' || r.tag === 'Steals cell')) play('cellClaimed');
+    else if (sum.modeId === 'tictactoe' && rows.some((r) => r.tag === 'Tie')) play('revealOk');
     else if (sum.modeId === 'tictactoe') play('cellFailed');
     else if (rows.some((r) => r.tag === 'Wins duel')) play('teamPoint');
     else if (rows[0]?.pid === me) play('roundWin');

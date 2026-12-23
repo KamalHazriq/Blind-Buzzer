@@ -164,6 +164,7 @@ export function renderSettings(root: HTMLElement) {
         btn('Reset all data', () => {
           if (confirm('Delete all stats, streaks, achievements and settings on this device?') && confirm('Really? This cannot be undone.')) {
             storage.clearAll();
+            applyMotion(); // back to the default theme now, not on the next reload
             toast('All data reset');
             navigate('#/');
           }

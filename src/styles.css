@@ -27,7 +27,6 @@
   --bulb-ink: #2a1a05;
   --buzz: #e8283c;
   --green: #5dff7a;
-  --cyan: #3de0c6;
   --warn: #ffb547;
   --bad: #ff5d6c;
   --gold: #ffd84d;
@@ -316,7 +315,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .mini-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .mini-note { color: var(--muted); font-weight: 700; font-size: 0.8rem; text-align: center; }
-.mini-clock.run .clock.led { }
 .mini-clock.run .led-digits { opacity: 0.35; text-shadow: none; }
 .mini-clock.run .led-lamp { background: var(--led); box-shadow: 0 0 8px var(--led); }
 .mini-clock.run .mini-note { color: #ff6b6b; }
@@ -358,8 +356,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   color: #03200c; text-shadow: none; box-shadow: 0 0 0 8px rgba(93, 255, 122, 0.12), 0 14px 0 #0a4a1d, 0 24px 60px rgba(93, 255, 122, 0.3);
 }
 .buzzer.hold { background: radial-gradient(circle at 35% 28%, #ffe2a8 0%, #ffb547 40%, #c46c08 78%, #7a4208 100%); color: #2a1500; text-shadow: none; box-shadow: 0 0 0 8px rgba(255, 181, 71, 0.12), 0 14px 0 #5a3206, 0 24px 60px rgba(255, 181, 71, 0.3); }
-@keyframes shake { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
-.banked { color: var(--muted); margin: 0; }
 .pips { display: flex; gap: 0.45rem; }
 .pips { flex-wrap: wrap; justify-content: center; max-width: 18rem; }
 .pip { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--bulb) 45%, transparent); }

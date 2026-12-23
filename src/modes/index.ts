@@ -21,7 +21,7 @@ export function fits(mode: Mode, ctx: PlayContext, count: number, teams = false)
   if (ctx === 'solo') return mode.solo ? { ok: true } : { ok: false, reason: 'needs friends' };
   if (teams && !mode.teams) return { ok: false, reason: 'no team play' };
   const [min, max] = ctx === 'local' ? mode.local : mode.online;
-  const realMin = teams && ctx === 'online' && mode.onlineTeamsMin ? mode.onlineTeamsMin : teams ? 2 : min;
+  const realMin = teams ? 2 : min;
   const minNeeded = ctx === 'online' ? Math.max(2, realMin) : realMin;
   if (count < minNeeded) return { ok: false, reason: `needs at least ${minNeeded} players` };
   if (count > max && !(ctx === 'online' && mode.activeMax)) return { ok: false, reason: `max ${max} players` };

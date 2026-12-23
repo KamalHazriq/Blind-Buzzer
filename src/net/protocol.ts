@@ -74,7 +74,6 @@ export type ClientMsg =
 export type HostMsg =
   | { t: 'snap'; state: LobbyState }
   | { t: 'reject'; intent: string; reason: RejectReason }
-  | { t: 'secret'; taskId: string; fuseMs: number }
   | { t: 'go'; taskIds: string[] }
   | { t: 'ping' }
   /** A snapshot in a mode this version does not have: host and this device run different versions. */
@@ -205,7 +204,7 @@ function parseTask(x: unknown): Task | null {
   const id = str(x.id, 48);
   const pid = str(x.pid, 64);
   const kind = x.kind;
-  if (!id || !pid || !['stop', 'guess', 'build', 'hold', 'pick', 'react', 'vote'].includes(kind as string)) return null;
+  if (!id || !pid || !['stop', 'guess', 'build', 'pick', 'react', 'vote'].includes(kind as string)) return null;
   const t: Task = {
     id,
     pid,
@@ -221,8 +220,6 @@ function parseTask(x: unknown): Task | null {
   if (seg !== null) t.segments = Math.round(seg);
   const step = num(x.stepMs, 0, 10_000);
   if (step !== null) t.stepMs = step;
-  const banked = num(x.bankedMs, 0, 600_000);
-  if (banked !== null) t.bankedMs = banked;
   if (Array.isArray(x.cells)) t.cells = x.cells.filter((c) => Number.isInteger(c) && (c as number) >= 0 && (c as number) <= 8).slice(0, 9) as number[];
   if (typeof x.allowNumpad === 'boolean') t.allowNumpad = x.allowNumpad;
   const delay = num(x.delayMs, 0, 10_000);
@@ -322,12 +319,6 @@ export function parseHostMsg(x: unknown): HostMsg | null {
       const intent = str(x.intent, 16);
       if (!reason || !intent) return null;
       return { t: 'reject', intent, reason };
-    }
-    case 'secret': {
-      const taskId = str(x.taskId, 48);
-      const fuseMs = num(x.fuseMs, 0, 60_000);
-      if (!taskId || fuseMs === null) return null;
-      return { t: 'secret', taskId, fuseMs };
     }
     case 'go': {
       if (!Array.isArray(x.taskIds)) return null;

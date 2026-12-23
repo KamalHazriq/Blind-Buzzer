@@ -42,7 +42,7 @@ export function renderHome(root: HTMLElement) {
           h('p', { class: 'tagline', text: 'Start the clock blind. Stop it by feel. Closest wins.' }),
           h('div', { class: 'hero-ctas' },
             FEATURES.online ? btn('Play online with friends', () => navigate('#/online'), 'btn btn-primary') : null,
-            btn('Quick solo round', () => navigate('#/setup/closest'), 'btn'))),
+            btn('Quick solo round', () => navigate('#/setup/closest?solo=1'), 'btn'))),
         daily),
       h('div', { class: 'section-head' }, h('h2', { text: 'Game modes' }), h('p', { class: 'muted small', text: 'Solo, pass the phone, or online with up to 8 friends' })),
       h('div', { class: 'mode-grid' }, partyCard, featured, ...MODES.filter((m) => m.id !== 'tictactoe' && m.id !== 'party').map((m) => modeCard(m, 'local', 2, false, false, () => navigate(`#/setup/${m.id}`), false, false))),
@@ -71,9 +71,15 @@ function loadDraft(modeId: string): SetupDraft {
   return base;
 }
 
-export function renderSetup(root: HTMLElement, modeId: string) {
+export function renderSetup(root: HTMLElement, modeId: string, solo = false) {
   if (!getMode(modeId)) return navigate('#/');
   const d = loadDraft(modeId);
+  if (solo) {
+    // "Quick solo round": just you, whatever the last pass-the-phone setup was
+    d.names = d.names.slice(0, 1);
+    d.teamOf = d.teamOf.slice(0, 1);
+    d.teams = false;
+  }
   const draw = () => {
     clear(root);
     const mode = getMode(d.modeId)!;
@@ -269,8 +275,9 @@ export function renderLocalPlay(root: HTMLElement): () => void {
       }, 'btn btn-primary btn-wide')),
     );
     const best = sum.reveal?.rows[0];
-    if (sum.reveal?.rows.some((r) => r.tag === 'Sudden death')) play('suddenDeath');
-    else if (sum.modeId === 'tictactoe') play(sum.reveal?.note?.includes('takes') ? 'cellClaimed' : 'cellFailed');
+    const rows = sum.reveal?.rows ?? [];
+    if (rows.some((r) => r.tag === 'Out' || r.tag === 'Outside')) play('eliminated');
+    else if (sum.modeId === 'tictactoe') play(rows.some((r) => r.tag === 'Claims cell' || r.tag === 'Steals cell') ? 'cellClaimed' : rows.some((r) => r.tag === 'Tie') ? 'revealOk' : 'cellFailed');
     else if (!g.solo && best) play('roundWin');
   };
 

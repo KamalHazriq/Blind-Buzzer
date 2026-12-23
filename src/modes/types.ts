@@ -23,7 +23,7 @@ export interface PlayerRef {
   team?: TeamId;
 }
 
-export type TaskKind = 'stop' | 'guess' | 'build' | 'hold' | 'pick' | 'react' | 'vote';
+export type TaskKind = 'stop' | 'guess' | 'build' | 'pick' | 'react' | 'vote';
 
 /** One thing one player must do right now. Same shape in solo, pass-the-phone and online. */
 export interface Task {
@@ -40,9 +40,6 @@ export interface Task {
   /** Host gives up waiting after this long (plus time to press start). Missing result counts as a miss. */
   timeoutMs: number;
   segments?: number;
-  /** Private: remaining fuse. Never sent in the public view. */
-  fuseMs?: number;
-  bankedMs?: number;
   cells?: number[];
   allowNumpad?: boolean;
   /** Reaction: wait between getting set and GO. */
@@ -116,7 +113,6 @@ export interface Summary {
   winnerTeam?: TeamId | null;
   headline?: string;
   board?: BoardView;
-  bomb?: { active?: string; banked: Record<string, number>; alive: string[] };
   /** Seconds of absolute error per player, for the session scoreboard. */
   errStats: Record<string, { sum: number; n: number }>;
 }
@@ -169,8 +165,6 @@ export interface Mode<S extends BaseState = any, C = any> {
   local: [number, number];
   online: [number, number];
   teams: boolean;
-  /** Minimum players online when teams are on (Knockout allows 2). */
-  onlineTeamsMin?: number;
   /** Online with more players than this, the rest spectate. */
   activeMax?: number;
   fields: ConfigField[];
